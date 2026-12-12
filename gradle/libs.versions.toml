@@ -12,8 +12,8 @@ pe = "2.14.0"
 strokk-commands = "2.3.2"
 
 lettuce = "7.9.0.RELEASE"
+jnats = "2.27.0"
 rabbitmq = "5.38.0"
-jnats = "2.26.4"
 
 
 shadow = "9.6.1"
