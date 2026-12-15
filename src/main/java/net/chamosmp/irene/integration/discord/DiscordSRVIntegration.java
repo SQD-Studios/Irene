@@ -1,4 +1,4 @@
-package net.chamosmp.irene.discord;
+package net.chamosmp.irene.integration.discord;
 
 import github.scarsz.discordsrv.api.ListenerPriority;
 import github.scarsz.discordsrv.api.Subscribe;

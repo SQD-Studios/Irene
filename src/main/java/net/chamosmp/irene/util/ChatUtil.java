@@ -6,10 +6,10 @@ import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.DialogUtil;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Bukkit;
-import org.bukkit.Material;
-import org.bukkit.Registry;
-import org.bukkit.Sound;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.object.ObjectContents;
+import net.kyori.adventure.text.object.PlayerHeadObjectContents;
+import org.bukkit.*;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataType;
@@ -116,15 +116,11 @@ public class ChatUtil extends DeleteMessageUtil {
             material = Material.getMaterial(key.toUpperCase());
         }
         if (material != null && items) {
-            if (material.isBlock()) {
-                result = ColorUtil.parse("<white><sprite:blocks:block/" + key + "></white>");
-            } else if (material.isItem()) {
-                result = ColorUtil.parse("<white><sprite:items:item/" + key + "></white>");
-            }
+            result = Component.empty().color(NamedTextColor.WHITE).append(Component.object(ObjectContents.sprite(material.key())));
         } else {
-            Player player = Bukkit.getPlayerExact(key);
-            if (player != null && playerHeads) {
-                result = ColorUtil.parse("<white><head:" + player.getName() + "></white>");
+            PlayerHeadObjectContents.SkinSource player = Bukkit.getOfflinePlayer(key);
+            if (playerHeads) {
+                result = Component.empty().color(NamedTextColor.WHITE).append(Component.object(player.asObjectContents()));
             }
         }
 

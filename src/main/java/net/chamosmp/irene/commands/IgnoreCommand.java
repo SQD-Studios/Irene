@@ -24,9 +24,7 @@ public class IgnoreCommand {
 
     @Executes
     public void execute(@Executor Player sender, Player toIgnore) {
-        Map<OfflinePlayer, List<OfflinePlayer>> map = commandManager.getIgnoredPlayers();
-
-        List<OfflinePlayer> players = map.get(sender);
+        List<OfflinePlayer> players = commandManager.getIgnoredPlayers(sender);
         if (players == null || !players.contains(toIgnore)) {
             commandManager.addIgnoredPlayer(sender, toIgnore);
             sender.sendMessage(ColorUtil.parse(sender, plugin.getConfig().getString("ignore.on-ignore", ""), Map.of("toIgnore", toIgnore.getName())));

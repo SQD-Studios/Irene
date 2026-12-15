@@ -1,15 +1,17 @@
 package net.chamosmp.irene;
 
+import com.sqdstudios.irene.api.IreneApi;
+import com.sqdstudios.irene.api.channel.ChannelService;
 import github.scarsz.discordsrv.DiscordSRV;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import net.chamosmp.irene.channels.ChannelManager;
 import net.chamosmp.irene.commands.*;
 import net.chamosmp.irene.commands.message.MessageCommandBrigadier;
 import net.chamosmp.irene.commands.message.RespondCommandBrigadier;
 import net.chamosmp.irene.commands.suggestions.LuckpermsGroupsImpl;
-import net.chamosmp.irene.datastore.IgnoredPlayersStore;
-import net.chamosmp.irene.discord.DiscordSRVIntegration;
-import net.chamosmp.irene.discord.EssentialsDiscordIntegration;
+import net.chamosmp.irene.integration.discord.DiscordSRVIntegration;
+import net.chamosmp.irene.integration.discord.EssentialsDiscordIntegration;
 import net.chamosmp.irene.listeners.*;
 import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.messaging.NatsMessage;
@@ -17,6 +19,7 @@ import net.chamosmp.irene.messaging.RabbitMessage;
 import net.chamosmp.irene.messaging.RedisMessage;
 import net.chamosmp.irene.model.RepeatedBroadcast;
 import net.chamosmp.irene.renderer.IreneChatRenderer;
+import net.chamosmp.irene.util.ChatLoggerUtil;
 import net.chamosmp.irene.util.ChatUtil;
 import net.chamosmp.irene.util.LuckPermsUtil;
 import net.chamosmp.irene.util.ModerationUtil;
@@ -27,21 +30,23 @@ import org.bstats.bukkit.Metrics;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
-import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicReference;
 
-public class IrenePlugin extends JavaPlugin {
+public class IrenePlugin extends JavaPlugin implements IreneApi {
 
     private ModerationUtil moderationUtil;
     private @Nullable MessageMessaging messageMessaging = null;
     private LuckPermsUtil luckPermsUtil;
     private ChatUtil chatUtil;
+    private ChatLoggerUtil logger;
+    private ChannelManager channelManager;
 
     private CommandManager commandManager;
 
@@ -50,9 +55,22 @@ public class IrenePlugin extends JavaPlugin {
     public boolean debug = getConfig().getBoolean("debug", false);
 
     @Override
+    public void onLoad() {
+        this.channelManager = new ChannelManager(this);
+
+        Bukkit.getServicesManager().register(IreneApi.class, this, this, ServicePriority.Normal);
+        Bukkit.getServicesManager().register(ChannelService.class, channelManager, this, ServicePriority.Normal);
+    }
+
+    @Override
     public void onEnable() {
         new LoggerUtil("<red>Irene</red>| ");
         new Metrics(this, 34212);
+
+        if (debug) {
+            LoggerUtil.log(LogType.INFO, "Debug mode is enabled.");
+            new DebugListener(this);
+        }
 
         if (!getDataFolder().exists()) {
             getDataFolder().mkdirs();
@@ -67,35 +85,28 @@ public class IrenePlugin extends JavaPlugin {
 
         registerCommands();
 
+        this.logger = new ChatLoggerUtil(this);
+
         this.luckPermsUtil = new LuckPermsUtil(this);
         this.moderationUtil = new ModerationUtil(this);
         this.chatUtil = new ChatUtil(this, new DialogUtil(this));
-        try {
-            this.commandManager = new CommandManager(this, new IgnoredPlayersStore(this), moderationUtil);
-        } catch (IOException e) {
-            throw new RuntimeException(e);
-        }
+        this.commandManager = new CommandManager(this, moderationUtil);
 
-        new ChatMessageListener(this, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, commandManager);
+        new ChatMessageListener(this, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, commandManager, logger);
         new JoinLeaveListener(this, luckPermsUtil);
 
         if (getConfig().getBoolean("disable-chat-reporting")) {
             if (Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
-                new ChatReportListener(this, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, commandManager, false));
+                new ChatReportListener(this, logger, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, commandManager, false), commandManager, messageMessaging, moderationUtil);
             } else {
                 LoggerUtil.log(LogType.WARNING, "PacketEvents is not installed! We cannot disable chat reporting until this issue is resolved");
             }
         } else if (getConfig().getBoolean("geyser.secure-profile-bypass")) {
             if (Bukkit.getPluginManager().isPluginEnabled("floodgate") && Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
-                new GeyserChatListener(this, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, commandManager, false));
+                new GeyserChatListener(this, logger, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, commandManager, false), commandManager, messageMessaging, moderationUtil);
             } else {
                 LoggerUtil.log(LogType.WARNING, "Floodgate and/or PacketEvents are not installed in the server! This won't allow bedrock players to chat without disabling enforced chat profiles");
             }
-        }
-
-        if (debug) {
-            LoggerUtil.log(LogType.INFO, "Debug mode is enabled.");
-            new DebugListener(this);
         }
 
         setupDiscord();
@@ -113,14 +124,25 @@ public class IrenePlugin extends JavaPlugin {
         if (messageMessaging != null) {
             messageMessaging.closeConnection();
         }
+
+        logger.close();
         LoggerUtil.log(LogType.INFO, "Irene has been disabled successfully.");
+    }
+
+    @Override
+    public void reloadConfig() {
+        super.reloadConfig();
+        moderationUtil.reloadConfig();
+        channelManager.reloadConfig();
+        logger.reload();
+        this.broadcastConfig = ConfigUtil.loadDataFile(this, "broadcast.yml");
     }
 
     @SuppressWarnings("all")
     public void registerCommands() {
         this.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS.newHandler(event -> {
             try {
-                IreneCommandBrigadier.register(event.registrar(), this, moderationUtil, messageMessaging, luckPermsUtil, commandManager, chatUtil); // We know the parameter may be null
+                IreneCommandBrigadier.register(event.registrar(), this, moderationUtil, messageMessaging, luckPermsUtil, commandManager, chatUtil);
                 BroadcastCommandBrigadier.register(event.registrar(), broadcastConfig);
 
                 if (getConfig().getBoolean("private-message.enabled", true)) {
@@ -177,11 +199,11 @@ public class IrenePlugin extends JavaPlugin {
         if (getConfig().getBoolean("messaging.enabled", false)) {
             switch (getConfig().getString("messaging.database", "REDIS").toUpperCase()) {
                 case "REDIS":
-                    messageMessaging = new RedisMessage(this);
+                    messageMessaging = new RedisMessage(this, logger);
                 case "NATS":
-                    messageMessaging = new NatsMessage(this);
+                    messageMessaging = new NatsMessage(this, logger);
                 case "RABBITMQ":
-                    messageMessaging = new RabbitMessage(this);
+                    messageMessaging = new RabbitMessage(this, logger);
             }
         }
     }
@@ -210,7 +232,6 @@ public class IrenePlugin extends JavaPlugin {
     }
 
     private @Nullable RepeatedBroadcast getRandomBroadcast() {
-        this.broadcastConfig = ConfigUtil.loadDataFile(this, "broadcast.yml");
         ConfigurationSection section = broadcastConfig.getConfigurationSection("repeated.messages");
         if (section == null) return null;
 
@@ -238,5 +259,10 @@ public class IrenePlugin extends JavaPlugin {
         }
 
         return selected;
+    }
+
+    @Override
+    public ChannelService channelService() {
+        return channelManager;
     }
 }

@@ -19,7 +19,6 @@ import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.NonNull;
@@ -208,17 +207,9 @@ public class IreneChatRenderer implements ChatRenderer {
 
     @Override
     public @NonNull Component render(@NonNull Player source, @NonNull Component sourceDisplayName, @NonNull Component message, @NonNull Audience viewer) {
-        if (!(viewer instanceof Player viewerPlayer)) {
+        if (!(viewer instanceof Player)) {
             // If the viewer is not a player (e.g., console), we can just use the source as the viewer for PlaceholderAPI
             viewer = source;
-        } else {
-            Map<OfflinePlayer, List<OfflinePlayer>> map = commandManager.getIgnoredPlayers();
-            List<OfflinePlayer> players = map.get(viewerPlayer);
-            if (players != null && players.contains(source)) {
-                if (signature != null)
-                    viewerPlayer.deleteMessage(signature);
-                return Component.empty();
-            }
         }
 
         if (signature != null && shouldAddDeleteButton)

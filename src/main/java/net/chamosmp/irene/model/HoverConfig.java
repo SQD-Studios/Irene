@@ -2,6 +2,8 @@ package net.chamosmp.irene.model;
 
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
@@ -12,6 +14,15 @@ public record HoverConfig(
 ) {
     public Component getCompletedHover() {
         if (command == null || hoverMessage == null) return Component.empty();
-        return ColorUtil.parse(String.format("<hover:show_text:%s><click:suggest_command:%s>", '"' + hoverMessage + '"', "/" + command));
+        return Component
+                .empty()
+                .clickEvent(
+                        ClickEvent.clickEvent(
+                                ClickEvent.Action.SUGGEST_COMMAND, ClickEvent.Payload.string(command)
+                        )
+                )
+                .hoverEvent(
+                        HoverEvent.hoverEvent(HoverEvent.Action.SHOW_TEXT, ColorUtil.parse(hoverMessage))
+                );
     }
 }

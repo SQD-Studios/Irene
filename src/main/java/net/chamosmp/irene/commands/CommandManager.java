@@ -1,80 +1,69 @@
 package net.chamosmp.irene.commands;
 
-import net.chamosmp.irene.datastore.IgnoredPlayersStore;
 import net.chamosmp.irene.util.ModerationUtil;
 import net.chamosmp.sqdlib.lang.value.DoubleValueList;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
-import org.jetbrains.annotations.Unmodifiable;
 
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
+import java.util.*;
 
 public class CommandManager {
 
     private final Plugin plugin;
-    private final IgnoredPlayersStore ignoredPlayersStore;
 
     // TODO Implement moderation on DMs
     private final ModerationUtil moderationUtil;
 
     public DoubleValueList<Player, Player> messageMap = DoubleValueList.of();
 
+    public final NamespacedKey ignoredKey;
+
     public final List<Audience> spies = new ArrayList<>();
 
-    private final Map<OfflinePlayer, List<OfflinePlayer>> ignored = new HashMap<>();
-
-    public CommandManager(Plugin plugin, IgnoredPlayersStore ignoredPlayersStore, ModerationUtil moderationUtil) {
+    public CommandManager(Plugin plugin, ModerationUtil moderationUtil) {
         this.plugin = plugin;
-        this.ignoredPlayersStore = ignoredPlayersStore;
         this.moderationUtil = moderationUtil;
-
-
-        ignored.putAll(reloadIgnoredPlayers());
+        this.ignoredKey = new NamespacedKey(plugin, "ignoredPlayers");
     }
 
-    public void addIgnoredPlayer(Player player, Player toIgnore) {
-        try {
-            ignoredPlayersStore.add(player, toIgnore);
-
-            List<OfflinePlayer> current = ignored.get(player);
-            List<OfflinePlayer> newPls = new ArrayList<>();
-            if (current != null) {
-                newPls.addAll(current);
+    public void addIgnoredPlayer(Player player, OfflinePlayer toIgnore) {
+        if (player.getPersistentDataContainer().has(ignoredKey)) {
+            List<String> old = player.getPersistentDataContainer().get(ignoredKey, PersistentDataType.LIST.strings());
+            if (old != null) {
+                old.add(toIgnore.getUniqueId().toString());
+                player.getPersistentDataContainer().set(ignoredKey, PersistentDataType.LIST.strings(), old);
             }
-            newPls.add(toIgnore);
-            ignored.put(player, newPls);
-        } catch (Exception e) {
-            e.printStackTrace();
+        } else {
+            player.getPersistentDataContainer().set(ignoredKey, PersistentDataType.LIST.strings(), new ArrayList<>(List.of(toIgnore.getUniqueId().toString())));
         }
     }
 
-    public void removeIgnoredPlayer(Player player, Player toRemove) {
-        try {
-            ignoredPlayersStore.remove(player, toRemove);
-            ignored.remove(toRemove);
-        } catch (Exception e) {
-            e.printStackTrace();
+    public void removeIgnoredPlayer(Player player, OfflinePlayer toRemove) {
+        if (player.getPersistentDataContainer().has(ignoredKey)) {
+            List<String> old = player.getPersistentDataContainer().get(ignoredKey, PersistentDataType.LIST.strings());
+            if (old != null) {
+                old.remove(toRemove.getUniqueId().toString());
+                player.getPersistentDataContainer().set(ignoredKey, PersistentDataType.LIST.strings(), old);
+            }
         }
     }
 
-    public @Unmodifiable Map<OfflinePlayer, List<OfflinePlayer>> getIgnoredPlayers() {
-        return ignored;
-    }
-
-    public Map<OfflinePlayer, List<OfflinePlayer>> reloadIgnoredPlayers() {
-        try {
-            return ignoredPlayersStore.get();
-        } catch (Exception e) {
-            e.printStackTrace();
-            return null;
+    public List<OfflinePlayer> getIgnoredPlayers(OfflinePlayer player) {
+        List<String> list = player.getPersistentDataContainer().get(ignoredKey, PersistentDataType.LIST.strings());
+        if (list == null) {
+            return Collections.emptyList();
         }
+        return list.stream()
+                .map(stringUuid -> Bukkit.getOfflinePlayer(UUID.fromString(stringUuid)))
+                .filter(i -> !(i.getLastLogin() == 0))
+                .toList();
     }
 
     public void sendMessage(Player receiver, Player sender, String message) {
@@ -100,7 +89,7 @@ public class CommandManager {
         placeholders.put("sending_player_you", sender.getName());
         placeholders.put("receiving_player_you", youString);
 
-        List<OfflinePlayer> ignoredPlayer = ignored.get(sender);
+        List<OfflinePlayer> ignoredPlayer = getIgnoredPlayers(sender);
         if (ignoredPlayer != null && ignoredPlayer.contains(sender)) {
             receiver.sendMessage(ColorUtil.parse(
                     receiver,

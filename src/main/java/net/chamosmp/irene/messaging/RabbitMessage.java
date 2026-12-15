@@ -5,15 +5,19 @@ import com.rabbitmq.client.Connection;
 import com.rabbitmq.client.ConnectionFactory;
 import com.rabbitmq.client.DeliverCallback;
 import net.chamosmp.irene.IrenePlugin;
+import net.chamosmp.irene.commands.CommandManager;
+import net.chamosmp.irene.util.ChatLoggerUtil;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.LoggerUtil;
 import net.chamosmp.sqdlib.util.LogType;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
 
 import java.nio.charset.StandardCharsets;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
@@ -23,14 +27,16 @@ public class RabbitMessage implements MessageMessaging {
     private static final String CHANNEL_NAME = "irene-rabbitmq-message:";
 
     private final IrenePlugin plugin;
-
-    private final UUID temporaryServerUuid = UUID.randomUUID();
+    private final ChatLoggerUtil logger;
+    private final CommandManager commandManager;
 
     private Connection connection;
     private Channel channel;
 
-    public RabbitMessage(IrenePlugin plugin) {
+    public RabbitMessage(IrenePlugin plugin, ChatLoggerUtil logger, CommandManager commandManager) {
         this.plugin = plugin;
+        this.logger = logger;
+        this.commandManager = commandManager;
 
         connect();
     }
@@ -70,10 +76,34 @@ public class RabbitMessage implements MessageMessaging {
     }
 
     @Override
-    public Future<?> sendMessage(@NonNull Component message) {
+    public @NonNull Future<?> sendPrivateMessage(@NotNull Component message, @NonNull String sender, @NonNull String recipient) {
+        return CompletableFuture.runAsync(() -> {
+
+        });
+    }
+
+    @Override
+    public @NonNull Future<?> updateAddPlayer(@NonNull String uuid) {
+        return CompletableFuture.runAsync(() -> {
+        });
+    }
+
+    @Override
+    public @NonNull Future<?> updateRemovePlayer(@NonNull String uuid) {
+        return CompletableFuture.runAsync(() -> {
+        });
+    }
+
+    @Override
+    public @NonNull List<OfflinePlayer> getPlayersOnNetwork() {
+        return List.of();
+    }
+
+    @Override
+    public @NonNull Future<?> sendMessage(@NonNull Component message, @NonNull UUID senderUuid) {
         return CompletableFuture.runAsync(() -> {
             try {
-                String stringMessage = ColorUtil.deParse(message) + temporaryServerUuid;
+                String stringMessage = ColorUtil.deParse(message) + MessageMessaging.temporaryServerUuid + senderUuid;
                 byte[] messageBytes = stringMessage.getBytes(StandardCharsets.UTF_8);
 
                 channel.basicPublish(CHANNEL_NAME, "", null, messageBytes);
@@ -89,10 +119,10 @@ public class RabbitMessage implements MessageMessaging {
             String queueName = channel.queueDeclare().getQueue();
             channel.queueBind(queueName, CHANNEL_NAME, "");
 
-            DeliverCallback deliverCallback = (consumerTag, delivery) -> {
+            DeliverCallback deliverCallback = (_, delivery) -> {
                 String stringMessage = new String(delivery.getBody(), StandardCharsets.UTF_8);
-                if (!stringMessage.endsWith(temporaryServerUuid.toString())) {
-                    Bukkit.getServer().sendMessage(ColorUtil.parse(MessageMessaging.removeUuidFromMessage(stringMessage)));
+                if (MessageMessaging.isNotSameUuidAsMessage(stringMessage)) {
+                    sendMessageToServer(logger, stringMessage, commandManager);
                 }
             };
             channel.basicConsume(queueName, true, deliverCallback, _ -> {

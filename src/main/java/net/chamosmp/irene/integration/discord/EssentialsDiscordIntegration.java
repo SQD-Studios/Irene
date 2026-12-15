@@ -1,4 +1,4 @@
-package net.chamosmp.irene.discord;
+package net.chamosmp.irene.integration.discord;
 
 import net.chamosmp.irene.IrenePlugin;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;

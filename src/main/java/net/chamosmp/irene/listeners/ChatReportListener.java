@@ -6,26 +6,52 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientChatMessage;
+import com.sqdstudios.irene.api.event.IreneChatEvent;
+import net.chamosmp.irene.commands.CommandManager;
+import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.renderer.IreneChatRenderer;
+import net.chamosmp.irene.util.ChatLoggerUtil;
 import net.chamosmp.irene.util.FakeSignedMessage;
-import net.kyori.adventure.chat.ChatType;
+import net.chamosmp.irene.util.ModerationUtil;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
+import org.jetbrains.annotations.Nullable;
 
-import java.security.NoSuchAlgorithmException;
+import java.util.List;
+import java.util.Map;
 
 public class ChatReportListener implements PacketListener {
     private final Plugin plugin;
-
+    private final ChatLoggerUtil logger;
     private final IreneChatRenderer ireneChatRenderer;
+    private final CommandManager commandManager;
+    private final @Nullable MessageMessaging messageMessaging;
+    private final ModerationUtil moderationUtil;
 
-    public ChatReportListener(Plugin plugin, IreneChatRenderer ireneChatRenderer) {
+    public ChatReportListener(Plugin plugin, ChatLoggerUtil logger, IreneChatRenderer ireneChatRenderer, CommandManager commandManager, @Nullable MessageMessaging messageMessaging, ModerationUtil moderationUtil) {
         this.plugin = plugin;
+        this.logger = logger;
         this.ireneChatRenderer = ireneChatRenderer;
+        this.commandManager = commandManager;
+        this.messageMessaging = messageMessaging;
+        this.moderationUtil = moderationUtil;
 
         PacketEvents.getAPI().getEventManager().registerListener(this, PacketListenerPriority.LOW);
+    }
+
+    protected ChatReportListener(Plugin plugin, ChatLoggerUtil logger, IreneChatRenderer ireneChatRenderer, boolean isBedrock, CommandManager commandManager, @Nullable MessageMessaging messageMessaging, ModerationUtil moderationUtil) {
+        this.plugin = plugin;
+        this.logger = logger;
+        this.ireneChatRenderer = ireneChatRenderer;
+        this.commandManager = commandManager;
+        this.messageMessaging = messageMessaging;
+        this.moderationUtil = moderationUtil;
+
+        if (!isBedrock)
+            PacketEvents.getAPI().getEventManager().registerListener(this, PacketListenerPriority.LOW);
     }
 
     @Override
@@ -42,20 +68,41 @@ public class ChatReportListener implements PacketListener {
             FakeSignedMessage sm = new FakeSignedMessage(
                     renderedOnce,
                     message,
-                    player.getUniqueId()
+                    player
             );
             ireneChatRenderer.setSignature(sm);
 
+            if (!moderationUtil.moderateMessage(event.getPlayer(), message)) {
+                event.setCancelled(true); // Cancels the event if the moderation check fails.
+                return;
+            }
+
+            if (new IreneChatEvent(renderedOnce, event.getPlayer()).callEvent()) {
+                if (messageMessaging != null) {
+                    messageMessaging.sendMessage(renderedOnce, player.getUniqueId());
+                }
+                logger.normal(renderedOnce);
+            } else
+                event.setCancelled(true);
+
             Bukkit.getServer().forEachAudience(audience -> {
-                Component rendered = ireneChatRenderer.render(
-                        player,
-                        player.displayName(),
-                        renderedOnce,
-                        audience
-                );
-                sm.setMessage(rendered);
-                if (!rendered.equals(Component.empty()))
-                    audience.sendMessage(sm, ChatType.CHAT.bind(Component.text(message)));
+                boolean ignored = false;
+                if ((audience instanceof Player viewerPlayer)) {
+                    List<OfflinePlayer> players = commandManager.getIgnoredPlayers(viewerPlayer);
+                    ignored = players != null && players.contains(player);
+                }
+
+                if (!ignored) {
+                    Component rendered = ireneChatRenderer.render(
+                            player,
+                            player.displayName(),
+                            renderedOnce,
+                            audience
+                    );
+
+                    sm.setMessage(rendered);
+                    audience.sendMessage(sm, sm);
+                }
             });
         });
     }

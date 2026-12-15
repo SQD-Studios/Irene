@@ -7,10 +7,7 @@ import net.chamosmp.irene.commands.suggestions.LuckpermsGroups;
 import net.chamosmp.irene.listeners.ChatMessageListener;
 import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.renderer.PreviewRenderer;
-import net.chamosmp.irene.util.ChatUtil;
-import net.chamosmp.irene.util.DeleteMessageUtil;
-import net.chamosmp.irene.util.LuckPermsUtil;
-import net.chamosmp.irene.util.ModerationUtil;
+import net.chamosmp.irene.util.*;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.kyori.adventure.text.Component;
 import net.strokkur.commands.Command;
@@ -30,14 +27,16 @@ public class IreneCommand {
     private final LuckPermsUtil luckPermsUtil;
     private final CommandManager messageStorage;
     private final ChatUtil chatUtil;
+    private final ChatLoggerUtil logger;
 
-    public IreneCommand(IrenePlugin plugin, ModerationUtil moderationUtil, @Nullable MessageMessaging messageMessaging, LuckPermsUtil luckPermsUtil, CommandManager messageStorage, ChatUtil chatUtil) {
+    public IreneCommand(IrenePlugin plugin, ModerationUtil moderationUtil, @Nullable MessageMessaging messageMessaging, LuckPermsUtil luckPermsUtil, CommandManager messageStorage, ChatUtil chatUtil, ChatLoggerUtil logger) {
         this.plugin = plugin;
         this.moderationUtil = moderationUtil;
         this.messageMessaging = messageMessaging;
         this.luckPermsUtil = luckPermsUtil;
         this.messageStorage = messageStorage;
         this.chatUtil = chatUtil;
+        this.logger = logger;
     }
 
     @Executes("reload")
@@ -47,8 +46,7 @@ public class IreneCommand {
 
         plugin.reloadConfig();
         AsyncChatEvent.getHandlerList().unregister(plugin);
-        new ChatMessageListener(plugin, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, messageStorage);
-        moderationUtil.reloadConfig();
+        new ChatMessageListener(plugin, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, messageStorage, logger);
         commandSender.sendMessage(ColorUtil.parse(plugin.getConfig().getString("messages.reloaded", "<green>Irene Reloaded.")));
     }
 

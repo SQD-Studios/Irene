@@ -2,14 +2,11 @@ package net.chamosmp.irene.util;
 
 import com.google.common.base.Strings;
 import net.chamosmp.irene.IrenePlugin;
-import net.chamosmp.irene.modl.ModlModeration;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.ConfigUtil;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -35,9 +32,6 @@ public class ModerationUtil {
 
 
     private final IrenePlugin plugin;
-
-    private final static boolean IS_LITEBANS = Bukkit.getPluginManager().isPluginEnabled("LiteBans");
-    private static final boolean IS_MODL = Bukkit.getPluginManager().isPluginEnabled("ChamoSMP-modl");
 
     // Used for "spam protection"
     private final Map<UUID, Instant> oldMessageTime = new HashMap<>();
@@ -240,7 +234,6 @@ public class ModerationUtil {
         return messageRef.get();
     }
 
-
     private int countCommonCharacters(String s1, String s2) {
         int[] count1 = new int[256];
         int[] count2 = new int[256];
@@ -254,66 +247,6 @@ public class ModerationUtil {
     private void messagePlayer(@NotNull Player player, @Nullable String message) {
         if (message == null || message.isEmpty()) return;
         player.sendMessage(ColorUtil.parse(messagePrefix + message));
-    }
-
-    public enum PunishType {
-        MUTE,
-        BAN,
-        KICK,
-        NONE;
-
-        public static PunishType of(@Nullable String string) {
-            if (string == null) return NONE;
-            return switch (string.toUpperCase()) {
-                case "MUTE" -> MUTE;
-                case "BAN" -> BAN;
-                case "KICK" -> KICK;
-                default -> NONE;
-            };
-        }
-
-        public void punish(@NotNull Player player, Plugin plugin, String reason, int time) {
-            Bukkit.getServer().getGlobalRegionScheduler().run(plugin, _ -> {
-                String liteBansTime = "";
-                Duration duration = null;
-                boolean isPermanent = time < 0;
-                if (!isPermanent) {
-                    duration = Duration.ofHours(time);
-                    liteBansTime = time + "h";
-                }
-
-                switch (this) {
-                    case NONE -> { // Do nothing
-                    }
-                    case BAN -> {
-                        if (IS_LITEBANS) {
-                            Bukkit.getServer().dispatchCommand(Bukkit.getConsoleSender(), "ipban " + player.getName() + liteBansTime + "--sender=Irene " + reason);
-                        } else if (IS_MODL) {
-                            ModlModeration.ban(player, reason, time);
-                        } else {
-                            player.ban(reason, duration, "Irene");
-                        }
-                    }
-                    case KICK -> {
-                        if (IS_LITEBANS) {
-                            Bukkit.getServer().dispatchCommand(Bukkit.getConsoleSender(), "kick " + player.getName() + liteBansTime + "--sender=Irene " + reason);
-                        } else if (IS_MODL) {
-                            ModlModeration.kick(player, reason, time);
-                        } else {
-                            player.kick(ColorUtil.parse(player, reason));
-                        }
-                    }
-                    case MUTE -> {
-                        if (IS_LITEBANS) {
-                            Bukkit.getServer().dispatchCommand(Bukkit.getConsoleSender(), "ipmute " + player.getName() + liteBansTime + "--sender=Irene " + reason);
-                        }
-                        if (IS_MODL) {
-                            ModlModeration.mute(player, reason, time);
-                        }
-                    }
-                }
-            });
-        }
     }
 
     public void reloadConfig() {

@@ -25,6 +25,9 @@ repositories {
 dependencies {
     compileOnly(libs.paper)
 
+    implementation(project(":api")) {
+        exclude("net.chamosmp.sqdlib")
+    }
     implementation(libs.sqdlib.paper)
     implementation(libs.bstats.bukkit)
 
@@ -35,7 +38,6 @@ dependencies {
     // Plugin Dependencies
     compileOnly(libs.luckperms)
     compileOnly(libs.placeholderapi)
-    compileOnly(libs.modl)
 
     // Geyser Chat / Chat reporting
     compileOnly(libs.floodgate)
@@ -43,26 +45,20 @@ dependencies {
 
     // Discord Integration
     compileOnly(libs.discordsrv)
-    compileOnly(libs.essx)
-    compileOnly(libs.essx.discord)
-
+    compileOnly(libs.essx) { exclude("*") }
+    compileOnly(libs.essx.discord) { exclude("*") }
 
     // Plugin Messaging
     compileOnly(libs.lettuce)
-    compileOnly(libs.jnats)
+    compileOnly(libs.jnats) { exclude("*") }
     compileOnly(libs.rabbitmq)
 }
 
-group = "net.chamosmp.irene"
+group = "com.sqdstudios.irene"
 version = "OB4-1.0.0"
 description = "Irene, is a chat plugin, which extends to chat moderation, and linking chats between servers"
 java.sourceCompatibility = JavaVersion.VERSION_25
 
-publishing {
-    publications.create<MavenPublication>("maven") {
-        from(components["java"])
-    }
-}
 
 tasks {
     shadowJar {
