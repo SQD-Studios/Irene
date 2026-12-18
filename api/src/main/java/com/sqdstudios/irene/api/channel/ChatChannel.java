@@ -8,6 +8,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
 public interface ChatChannel {
@@ -17,7 +18,7 @@ public interface ChatChannel {
     @NonNull String name();
 
     /**
-     * If it should be the separate command from {@code /channel}.
+     * If it should be the separate command from e.g., {@code /channel}.
      * <p>
      * You are managing that command, and we won't register it for you
      */
@@ -41,7 +42,7 @@ public interface ChatChannel {
      *
      * @return A {@link Predicate<DoubleValue<Player, Audience>>} where the {@link Player} is the sender and the {@link Audience} is the viewer
      */
-    @NonNull Predicate<DoubleValue<Player, Audience>> canAudienceSee();
+    @NonNull BiPredicate<Player, Audience> canAudienceSee();
 
     /**
      * Can a {@link Player} send a message?

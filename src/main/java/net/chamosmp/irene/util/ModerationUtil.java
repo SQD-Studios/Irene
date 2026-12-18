@@ -1,10 +1,12 @@
 package net.chamosmp.irene.util;
 
 import com.google.common.base.Strings;
+import com.sqdstudios.irene.api.moderation.ModerationResult;
 import net.chamosmp.irene.IrenePlugin;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.ConfigUtil;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
@@ -28,7 +30,7 @@ public class ModerationUtil {
     /**
      * The prefix for all messages
      */
-    private String messagePrefix;
+    public Component messagePrefix;
 
 
     private final IrenePlugin plugin;
@@ -44,15 +46,18 @@ public class ModerationUtil {
         reloadConfig();
     }
 
-    public boolean moderateMessage(Player player, Component message) {
+    public ModerationResult moderateMessage(Player player, Component message) {
         return moderateMessage(player, ColorUtil.deParse(message));
     }
 
-    public boolean moderateMessage(Player player, String message) {
+    public ModerationResult moderateMessage(Player player, String message) {
         if (isEnabled) {
-            return !limitedLength(player, message) && !spam(player, message) && !worldFilter(player, message);
+            if (!limitedLength(player, message) && !spam(player, message) && !worldFilter(player, message))
+                return ModerationResult.PASS;
+            else
+                return ModerationResult.FAIL;
         }
-        return true; // It should always return true if moderation is disabled
+        return ModerationResult.PASS; // It should always return true if moderation is disabled
     }
 
     public boolean limitedLength(Player player, String message) {
@@ -188,13 +193,14 @@ public class ModerationUtil {
         return !passes.get();
     }
 
-    public String censorWordFilter(String message) {
+    public Component censorWordFilter(Component message) {
         if (!isEnabled) return message;
         if (wordFilterSection == null) return message;
         if (!config.getBoolean("moderation.censor.enabled")) return message;
 
         AtomicBoolean passes = new AtomicBoolean(true);
-        AtomicReference<String> messageRef = new AtomicReference<>(message);
+        AtomicReference<Component> messageRef = new AtomicReference<>(message);
+        String stringMessage = PlainTextComponentSerializer.plainText().serialize(message);
 
         wordFilterSection.getKeys(false).forEach(key -> {
             ConfigurationSection worldFilter = wordFilterSection.getConfigurationSection(key);
@@ -204,12 +210,12 @@ public class ModerationUtil {
             List<String> rawExclusions = worldFilter.getStringList("exclusions");
 
             for (String pattern : rawPatterns) {
-                Matcher matcher = Pattern.compile(pattern).matcher(message);
+                Matcher matcher = Pattern.compile(pattern).matcher(stringMessage);
                 if (matcher.find()) {
                     passes.set(false);
 
                     for (String exclusion : rawExclusions) {
-                        Matcher matcher2 = Pattern.compile(exclusion).matcher(message);
+                        Matcher matcher2 = Pattern.compile(exclusion).matcher(stringMessage);
                         if (matcher2.find()) {
                             passes.set(true);
                         }
@@ -224,7 +230,10 @@ public class ModerationUtil {
                     String censorChar = config.getString("moderation.censor.censor-char", "*");
                     String replacement = Strings.repeat(censorChar, length);
 
-                    messageRef.set(message.replace(matcher.group(), replacement));
+                    messageRef.set(message.replaceText(builder -> {
+                        builder.matchLiteral(matcher.group());
+                        builder.replacement(replacement);
+                    }));
 
                     break;
                 }
@@ -246,7 +255,7 @@ public class ModerationUtil {
 
     private void messagePlayer(@NotNull Player player, @Nullable String message) {
         if (message == null || message.isEmpty()) return;
-        player.sendMessage(ColorUtil.parse(messagePrefix + message));
+        player.sendMessage(messagePrefix.append(ColorUtil.parse(message)));
     }
 
     public void reloadConfig() {
@@ -254,7 +263,7 @@ public class ModerationUtil {
 
         this.isEnabled = config.getBoolean("moderation.enabled", false);
         this.checkSection = config.getConfigurationSection("moderation.checks");
-        this.messagePrefix = config.getString("moderation.messages-prefix", "");
+        this.messagePrefix = config.getRichMessage("moderation.messages-prefix", Component.empty());
         this.wordFilterSection = config.getConfigurationSection("moderation.word-filter");
     }
 }

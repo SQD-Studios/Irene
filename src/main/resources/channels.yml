@@ -1,0 +1,35 @@
+enabled: false
+
+root-command: "channel"
+
+local:
+  # Is the channel enabled?
+  enabled: true
+
+  # Will the command be seperate from the set command above?
+  is-separate-command: false
+
+  # This will be the subcommand if it is not a separate command or the command if it is
+  set-command: "local"
+
+  # The name with no formatting
+  name: "Local"
+
+  # The display name, with MiniMessage
+  display-name: "Local"
+
+  # How near should the players be to be considered "local"
+  block-radius: ""
+
+  # The permission the player needs
+  permission: "" # If empty, it skips it
+
+custom-channels:
+  trade:
+    enabled: true
+    is-separate-command: false
+    set-command: "trade"
+    name: "Trade"
+    display-name: "Trade"
+
+    permission: ""

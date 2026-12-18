@@ -7,6 +7,7 @@ import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientChatMessage;
 import com.sqdstudios.irene.api.event.IreneChatEvent;
+import com.sqdstudios.irene.api.moderation.ModerationResult;
 import net.chamosmp.irene.commands.CommandManager;
 import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.renderer.IreneChatRenderer;
@@ -21,7 +22,6 @@ import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
-import java.util.Map;
 
 public class ChatReportListener implements PacketListener {
     private final Plugin plugin;
@@ -72,18 +72,34 @@ public class ChatReportListener implements PacketListener {
             );
             ireneChatRenderer.setSignature(sm);
 
-            if (!moderationUtil.moderateMessage(event.getPlayer(), message)) {
-                event.setCancelled(true); // Cancels the event if the moderation check fails.
+            ModerationResult moderationResult = moderationUtil.moderateMessage(player, message);
+            IreneChatEvent ireneChatEvent = new IreneChatEvent(Component.text(message), player, moderationResult);
+            ireneChatEvent.callEvent();
+
+            if (ireneChatEvent.isCancelled()) {
+                event.setCancelled(true);
                 return;
             }
 
-            if (new IreneChatEvent(renderedOnce, event.getPlayer()).callEvent()) {
-                if (messageMessaging != null) {
-                    messageMessaging.sendMessage(renderedOnce, player.getUniqueId());
+            if (!ireneChatEvent.originalModerationResult().shouldBlockMessage() && ireneChatEvent.moderationResult().shouldBlockMessage()) {
+                event.setCancelled(true); // Cancels the event if the moderation check fails.
+                Component moderationMessage = ireneChatEvent.moderationMessage();
+                if (moderationMessage != null) {
+                    if (ireneChatEvent.shouldAddPrefixToModerationMessage)
+                        moderationMessage = moderationUtil.messagePrefix.append(moderationMessage);
+                    player.sendMessage(moderationMessage);
                 }
-                logger.normal(renderedOnce);
-            } else
+                return;
+            } else if (ireneChatEvent.originalModerationResult().shouldBlockMessage()) {
                 event.setCancelled(true);
+                return;
+            }
+            if (messageMessaging != null) {
+                messageMessaging.sendMessage(renderedOnce, player.getUniqueId());
+            }
+            logger.normal(renderedOnce);
+
+            event.setCancelled(true);
 
             Bukkit.getServer().forEachAudience(audience -> {
                 boolean ignored = false;

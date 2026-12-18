@@ -16,14 +16,16 @@ public class DeleteMessageUtil {
 
     private final IrenePlugin plugin;
     private final DialogUtil dialogUtil;
+    public boolean isEnabled;
 
     public DeleteMessageUtil(IrenePlugin plugin, DialogUtil dialogUtil) {
         this.plugin = plugin;
         this.dialogUtil = dialogUtil;
+        this.isEnabled = plugin.getConfig().getBoolean("deletions.enabled", false);
     }
 
     public @NonNull Component createDeleteButton(SignedMessage messageSignature, Player player, Audience viewer) {
-        if (!plugin.getConfig().getBoolean("deletions.enabled", false)) return Component.empty();
+        if (!isEnabled) return Component.empty();
         if (!player.equals(viewer)) return Component.empty();
 
         Component deleteButton = ColorUtil.parse(plugin.getConfig().getString("deletions.delete-button", "<b><dark_gray>[</dark_gray><red>X</red><dark_gray>]</dark_gray></b>"));
@@ -44,11 +46,11 @@ public class DeleteMessageUtil {
         return Component.space().append(deleteButton);
     }
 
-    public static void deleteAllChat() {
-        Bukkit.getOnlinePlayers().forEach(player -> player.sendMessage(ColorUtil.parse(Strings.repeat(" <br>", 100))));
+    public void reload() {
+        isEnabled = plugin.getConfig().getBoolean("deletions.enabled", false);
     }
 
-    protected DeleteMessageUtil get() {
-        return this;
+    public static void deleteAllChat() {
+        Bukkit.getOnlinePlayers().forEach(player -> player.sendMessage(ColorUtil.parse(Strings.repeat(" <br>", 100))));
     }
 }

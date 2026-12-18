@@ -2,6 +2,7 @@ package net.chamosmp.irene.messaging;
 
 import com.google.errorprone.annotations.DoNotCall;
 import com.sqdstudios.irene.api.event.IreneRemoteChatEvent;
+import com.sqdstudios.irene.api.moderation.ModerationResult;
 import net.chamosmp.irene.commands.CommandManager;
 import net.chamosmp.irene.util.ChatLoggerUtil;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
@@ -15,6 +16,8 @@ import java.util.UUID;
 import java.util.concurrent.Future;
 
 public interface MessageMessaging {
+    String MESSAGE_CHANNEL_NAME = "irene-message:";
+
     void connect();
 
     @NonNull Future<?> sendMessage(@NonNull Component message, @NonNull UUID senderUuid);
@@ -36,7 +39,7 @@ public interface MessageMessaging {
 
     default void sendMessageToServer(@NonNull ChatLoggerUtil logger, @NonNull String stringMessage, @NonNull CommandManager commandManager) {
         Component message = ColorUtil.parse(removeUuidFromMessage(stringMessage));
-        if (new IreneRemoteChatEvent(message).callEvent()) {
+        if (new IreneRemoteChatEvent(message, ModerationResult.UNKNOWN).callEvent()) {
             logger.remote(message);
             Bukkit.getServer().forEachAudience(audience -> {
                 boolean ignored = false;

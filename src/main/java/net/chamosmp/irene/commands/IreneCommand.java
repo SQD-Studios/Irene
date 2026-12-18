@@ -3,6 +3,7 @@ package net.chamosmp.irene.commands;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import net.chamosmp.irene.IrenePlugin;
+import net.chamosmp.irene.channels.ChannelManager;
 import net.chamosmp.irene.commands.suggestions.LuckpermsGroups;
 import net.chamosmp.irene.listeners.ChatMessageListener;
 import net.chamosmp.irene.messaging.MessageMessaging;
@@ -28,8 +29,9 @@ public class IreneCommand {
     private final CommandManager messageStorage;
     private final ChatUtil chatUtil;
     private final ChatLoggerUtil logger;
+    private final ChannelManager channelManager;
 
-    public IreneCommand(IrenePlugin plugin, ModerationUtil moderationUtil, @Nullable MessageMessaging messageMessaging, LuckPermsUtil luckPermsUtil, CommandManager messageStorage, ChatUtil chatUtil, ChatLoggerUtil logger) {
+    public IreneCommand(IrenePlugin plugin, ModerationUtil moderationUtil, @Nullable MessageMessaging messageMessaging, LuckPermsUtil luckPermsUtil, CommandManager messageStorage, ChatUtil chatUtil, ChatLoggerUtil logger, ChannelManager channelManager) {
         this.plugin = plugin;
         this.moderationUtil = moderationUtil;
         this.messageMessaging = messageMessaging;
@@ -37,6 +39,7 @@ public class IreneCommand {
         this.messageStorage = messageStorage;
         this.chatUtil = chatUtil;
         this.logger = logger;
+        this.channelManager = channelManager;
     }
 
     @Executes("reload")
@@ -46,7 +49,7 @@ public class IreneCommand {
 
         plugin.reloadConfig();
         AsyncChatEvent.getHandlerList().unregister(plugin);
-        new ChatMessageListener(plugin, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, messageStorage, logger);
+        new ChatMessageListener(plugin, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, messageStorage, logger, channelManager);
         commandSender.sendMessage(ColorUtil.parse(plugin.getConfig().getString("messages.reloaded", "<green>Irene Reloaded.")));
     }
 

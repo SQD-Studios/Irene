@@ -1,9 +1,12 @@
 package net.chamosmp.irene.listeners;
 
+import com.sqdstudios.irene.api.channel.ChatChannel;
 import com.sqdstudios.irene.api.event.IreneChatEvent;
+import com.sqdstudios.irene.api.moderation.ModerationResult;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.ChatEvent;
 import net.chamosmp.irene.IrenePlugin;
+import net.chamosmp.irene.channels.ChannelManager;
 import net.chamosmp.irene.commands.CommandManager;
 import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.renderer.IreneChatRenderer;
@@ -40,9 +43,10 @@ public class ChatMessageListener implements Listener {
     private final ChatUtil chatUtil;
     private final CommandManager commandManager;
     private final ChatLoggerUtil logger;
+    private final ChannelManager channelManager;
 
     @SuppressWarnings("deprecation") // Checks the plugins for debugging purposes
-    public ChatMessageListener(IrenePlugin plugin, ModerationUtil moderationUtil, @Nullable MessageMessaging messageMessaging, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil, CommandManager commandManager, ChatLoggerUtil logger) {
+    public ChatMessageListener(IrenePlugin plugin, ModerationUtil moderationUtil, @Nullable MessageMessaging messageMessaging, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil, CommandManager commandManager, ChatLoggerUtil logger, ChannelManager channelManager) {
         this.plugin = plugin;
         this.moderationUtil = moderationUtil;
         this.messageMessaging = messageMessaging;
@@ -50,6 +54,7 @@ public class ChatMessageListener implements Listener {
         this.chatUtil = chatUtil;
         this.commandManager = commandManager;
         this.logger = logger;
+        this.channelManager = channelManager;
 
         if (plugin.debug) {
             LoggerUtil.log(LogType.INFO, "Debug mode enabled, printing registered listeners for chat events.");
@@ -86,30 +91,55 @@ public class ChatMessageListener implements Listener {
             LoggerUtil.log(LogType.INFO, "Failed to format chat message, event is not asynchronous.");
             return;
         }
+        Player player = event.getPlayer();
+        Component originalMessage = event.originalMessage();
+        Component message = event.message();
 
-        if (!moderationUtil.moderateMessage(event.getPlayer(), event.originalMessage())) {
-            event.setCancelled(true); // Cancels the event if the moderation check fails.
+        ModerationResult moderationResult = moderationUtil.moderateMessage(player, originalMessage);
+        IreneChatEvent ireneChatEvent = new IreneChatEvent(originalMessage, player, moderationResult);
+        ireneChatEvent.callEvent();
+
+        if (ireneChatEvent.isCancelled()) {
+            event.setCancelled(true);
             return;
         }
+
+        if (!ireneChatEvent.originalModerationResult().shouldBlockMessage() && ireneChatEvent.moderationResult().shouldBlockMessage()) {
+            event.setCancelled(true); // Cancels the event if the moderation check fails.
+            Component moderationMessage = ireneChatEvent.moderationMessage();
+            if (moderationMessage != null) {
+                if (ireneChatEvent.shouldAddPrefixToModerationMessage)
+                    moderationMessage = moderationUtil.messagePrefix.append(moderationMessage);
+                player.sendMessage(moderationMessage);
+            }
+            return;
+        } else if (ireneChatEvent.originalModerationResult().shouldBlockMessage()) {
+            event.setCancelled(true);
+            return;
+        }
+
         event.viewers().removeIf(viewer -> {
             if ((viewer instanceof Player viewerPlayer)) {
                 List<OfflinePlayer> players = commandManager.getIgnoredPlayers(viewerPlayer);
-                return players != null && players.contains(event.getPlayer());
+                return players != null && players.contains(player);
+            }
+            ChatChannel chatChannel = channelManager.getChannel(player);
+            if (chatChannel != null) {
+                return chatChannel.canAudienceSee().test(player, viewer);
             }
             return false;
         });
 
-        IreneChatRenderer renderer = new IreneChatRenderer(plugin, luckPermsUtil, chatUtil, event.signedMessage(), moderationUtil, commandManager, true);
-        Component renderedNoViewer = renderer.render(event.getPlayer(), event.originalMessage());
+        IreneChatRenderer renderer = new IreneChatRenderer(plugin, luckPermsUtil, chatUtil, event.signedMessage(), moderationUtil, true);
+        Component renderedNoViewer = renderer.render(player, originalMessage);
         event.message(renderedNoViewer);
-        event.renderer(renderer);
-        if (new IreneChatEvent(event.message(), event.getPlayer()).callEvent()) {
-            if (messageMessaging != null) {
-                messageMessaging.sendMessage(renderedNoViewer, event.getPlayer().getUniqueId());
-            }
-            logger.normal(event.message());
-        } else
-            event.setCancelled(true);
+        if (chatUtil.isEnabled)
+            event.renderer(renderer);
+
+        if (messageMessaging != null) {
+            messageMessaging.sendMessage(renderedNoViewer, player.getUniqueId());
+        }
+        logger.normal(message);
     }
 
     private void printListeners(Class<? extends Event> eventClass) {

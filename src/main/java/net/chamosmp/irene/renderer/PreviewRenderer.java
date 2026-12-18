@@ -1,5 +1,6 @@
 package net.chamosmp.irene.renderer;
 
+import io.papermc.paper.chat.ChatRenderer;
 import me.clip.placeholderapi.PlaceholderAPI;
 import net.chamosmp.irene.model.FormatConfig;
 import net.chamosmp.irene.model.HoverConfig;
@@ -10,7 +11,9 @@ import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.LoggerUtil;
 import net.chamosmp.sqdlib.util.LogType;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.object.ObjectContents;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.luckperms.api.model.group.Group;
 import net.luckperms.api.node.NodeType;
@@ -25,6 +28,7 @@ import org.jspecify.annotations.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class PreviewRenderer {
@@ -55,29 +59,6 @@ public class PreviewRenderer {
     }
 
     public @NonNull Component preview(@Nullable Player source, Component message, String group) {
-        if (plugin.getConfig().getBoolean("chat-heads") && source != null) {
-            String type = plugin.getConfig().getString("chat-heads.type", "").toLowerCase();
-            if ("message".equals(type)) {
-                message = ColorUtil.parse("<head:" + source.getName() + ">").append(message);
-            } else if ("name".equals(type)) {
-                message = message.replaceText(b -> {
-                            b.matchLiteral(source.getName());
-                            b.replacement(ColorUtil.parse("<head:" + source.getName() + ">" + source.getName()));
-                        }
-                );
-            }
-        }
-
-        if (plugin.getConfig().getBoolean("emojis.current-item") && source != null) {
-            ItemStack hand = source.getInventory().getItemInMainHand();
-            if (hand.getType() != Material.AIR) {
-                message = message.replaceText(i -> {
-                    i.matchLiteral("[item]");
-                    i.replacement(hand.displayName().hoverEvent(hand));
-                });
-            }
-        }
-
         String stringMessage = PlainTextComponentSerializer.plainText().serialize(message);
         switch (plugin.getConfig().getString("minimessage-formatting", "NONE").toUpperCase()) {
             case "NON_INTERACTABLE":
@@ -103,11 +84,34 @@ public class PreviewRenderer {
             }
         }
 
-        if (plugin.getConfig().getBoolean("pings.enabled", true)) {
-            message = ColorUtil.parse(chatUtil.pingCheck(ColorUtil.deParse(message), plugin.getConfig().getString("pings.ping-character", "@")));
+        if (plugin.getConfig().getBoolean("chat-heads") && source != null) {
+            String type = plugin.getConfig().getString("chat-heads.type", "").toLowerCase();
+            if ("message".equals(type)) {
+                message = Component.object(ObjectContents.playerHead(source)).append(message);
+            } else if ("name".equals(type)) {
+                message = message.replaceText(b -> {
+                            b.matchLiteral(source.getName());
+                            b.replacement(Component.object(ObjectContents.playerHead(source)).append(Component.text(source.getName())));
+                        }
+                );
+            }
         }
 
-        message = ColorUtil.parse(moderationUtil.censorWordFilter(ColorUtil.deParse(message)));
+        if (plugin.getConfig().getBoolean("emojis.current-item") && source != null) {
+            ItemStack hand = source.getInventory().getItemInMainHand();
+            if (hand.getType() != Material.AIR) {
+                message = message.replaceText(i -> {
+                    i.matchLiteral("[item]");
+                    i.replacement(hand.displayName().hoverEvent(hand));
+                });
+            }
+        }
+
+        if (plugin.getConfig().getBoolean("pings.enabled", true)) {
+            message = chatUtil.pingCheck(message, plugin.getConfig().getString("pings.ping-character", "@"));
+        }
+
+        message = moderationUtil.censorWordFilter(message);
 
 
         if (plugin.getConfig().getBoolean("emojis.enabled", true)) {
@@ -136,7 +140,10 @@ public class PreviewRenderer {
 
         if (config == null) {
             LoggerUtil.log(LogType.WARNING, "Could not find format for player, sending the processed message for preview");
-            return message;
+            if (source != null) {
+                return ChatRenderer.defaultRenderer().render(source, source.displayName(), message, Bukkit.getConsoleSender());
+            } else
+                return message;
         }
 
         String stringFormat = ColorUtil.deParse(config.getFormat());
@@ -167,7 +174,6 @@ public class PreviewRenderer {
 
         placeholders.put("prefix", prefix.get());
         placeholders.put("suffix", suffix.get());
-        placeholders.put("message", ColorUtil.deParse(message));
         if (source != null) {
             placeholders.put("name", source.getName());
         }
@@ -188,10 +194,17 @@ public class PreviewRenderer {
             }
         }
 
+        Component finalMessage = message;
         if (plugin.getConfig().getBoolean("chat-formats.enabled")) {
-            return ColorUtil.parse(source, stringFormat, placeholders);
+            return ColorUtil.parse(source, stringFormat, placeholders).replaceText(builder -> {
+                builder.matchLiteral("%message%");
+                builder.replacement(finalMessage);
+            });
         } else {
-            return message;
+            if (source != null) {
+                return ChatRenderer.defaultRenderer().render(source, source.displayName(), message, Bukkit.getConsoleSender());
+            } else
+                return message;
         }
     }
 }

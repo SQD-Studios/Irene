@@ -24,8 +24,6 @@ import java.util.concurrent.Future;
 
 public class NatsMessage implements MessageMessaging {
 
-    private static final String CHANNEL_NAME = "irene-nats-message:";
-
     private final IrenePlugin plugin;
     private final ChatLoggerUtil logger;
     private final CommandManager commandManager;
@@ -62,7 +60,7 @@ public class NatsMessage implements MessageMessaging {
         return CompletableFuture.runAsync(() -> {
             String messageAndUuid = ColorUtil.deParse(message) + MessageMessaging.temporaryServerUuid + senderUuid;
             byte[] messageInBytes = messageAndUuid.getBytes(StandardCharsets.UTF_8);
-            connection.publish(CHANNEL_NAME, messageInBytes);
+            connection.publish(MESSAGE_CHANNEL_NAME, messageInBytes);
         });
     }
 
@@ -98,7 +96,7 @@ public class NatsMessage implements MessageMessaging {
                 sendMessageToServer(logger, stringMessage, commandManager);
             }
         });
-        d.subscribe(CHANNEL_NAME);
+        d.subscribe(MESSAGE_CHANNEL_NAME);
         LoggerUtil.log(LogType.INFO, "Successfully subscribed to the NATS Channels");
     }
 

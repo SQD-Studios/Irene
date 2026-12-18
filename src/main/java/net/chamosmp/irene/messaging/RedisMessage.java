@@ -24,8 +24,6 @@ import java.util.concurrent.Future;
 
 public class RedisMessage implements MessageMessaging {
 
-    private static final String CHANNEL_NAME = "irene-redis-message:";
-
     private final IrenePlugin plugin;
     private final ChatLoggerUtil logger;
     private final CommandManager commandManager;
@@ -64,7 +62,7 @@ public class RedisMessage implements MessageMessaging {
             this.async = connection.async();
 
             RedisFuture<Void> subscribeAsync =
-                    async.subscribe(CHANNEL_NAME);
+                    async.subscribe(MESSAGE_CHANNEL_NAME);
             subscribeAsync.thenAccept(_ -> {
                 LoggerUtil.log(LogType.INFO, "Successfully subscribed to the Redis Channels");
             });
@@ -75,7 +73,7 @@ public class RedisMessage implements MessageMessaging {
 
     @Override
     public @NonNull RedisFuture<Long> sendMessage(@NonNull Component message, @NonNull UUID senderUuid) {
-        return async.publish(CHANNEL_NAME, ColorUtil.deParse(message) + MessageMessaging.temporaryServerUuid + senderUuid);
+        return async.publish(MESSAGE_CHANNEL_NAME, ColorUtil.deParse(message) + MessageMessaging.temporaryServerUuid + senderUuid);
     }
 
     @Override
@@ -106,7 +104,7 @@ public class RedisMessage implements MessageMessaging {
         connection.addListener(new RedisPubSubAdapter<>() {
             @Override
             public void message(String channel, String stringMessage) {
-                if (channel.equals(CHANNEL_NAME) && MessageMessaging.isNotSameUuidAsMessage(stringMessage)) {
+                if (channel.equals(MESSAGE_CHANNEL_NAME) && MessageMessaging.isNotSameUuidAsMessage(stringMessage)) {
                     sendMessageToServer(logger, stringMessage, commandManager);
                 }
             }
@@ -115,7 +113,7 @@ public class RedisMessage implements MessageMessaging {
 
     @Override
     public void closeConnection() {
-        async.unsubscribe(CHANNEL_NAME);
+        async.unsubscribe(MESSAGE_CHANNEL_NAME);
         connection.close();
         redisClient.close();
         LoggerUtil.log(LogType.INFO, "Closed connection to Redis");

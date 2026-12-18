@@ -7,9 +7,14 @@ import net.chamosmp.sqdlib.paper.util.DialogUtil;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.object.ObjectContents;
 import net.kyori.adventure.text.object.PlayerHeadObjectContents;
-import org.bukkit.*;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
+import org.bukkit.Bukkit;
+import org.bukkit.Material;
+import org.bukkit.Registry;
+import org.bukkit.Sound;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataType;
@@ -27,7 +32,7 @@ public class ChatUtil extends DeleteMessageUtil {
         this.plugin = plugin;
     }
 
-    public @NotNull String pingCheck(@NotNull String message, @NotNull String pingChar) {
+    public @NotNull Component pingCheck(@NotNull Component message, @NotNull String pingChar) {
         @SuppressWarnings("all") final FileConfiguration config = plugin.getConfig();
 
         @SuppressWarnings("all") final String stringSound = config.getString("pings.sound.name", "block.note_block.banjo").toLowerCase();
@@ -39,28 +44,40 @@ public class ChatUtil extends DeleteMessageUtil {
         float volume = config.getInt("pings.sound.volume", 1);
         float pitch = config.getInt("pings.sound.pitch", 1);
 
-        if (message.contains(pingChar)) {
+        final Sound finalSound = sound;
+        String stringMessage = PlainTextComponentSerializer.plainText().serialize(message);
+        if (stringMessage.contains(pingChar)) {
             List<String> list = new ArrayList<>();
-            for (int i = message.indexOf(pingChar); message.indexOf(pingChar, i) != -1; i++) {
-                int second = message.indexOf(" ", i + 1);
+            for (int i = stringMessage.indexOf(pingChar); stringMessage.indexOf(pingChar, i) != -1; i++) {
+                int second = stringMessage.indexOf(" ", i + 1);
 
                 // We are not certain that this may be a ping, but if you just ping a player (without a space), it will ping.
                 // To be sure it's a player below snippets check if a player exists with that name and is online
                 if (second == -1) {
-                    second = message.length();
-                    String key = message.substring(i + 1, second);
-                    message = message.replace(pingChar + key, pingWithPlayer(key, pingChar, sound, volume, pitch));
+                    second = stringMessage.length();
+                    String key = stringMessage.substring(i + 1, second);
+                    message = message.replaceText(builder -> {
+                        builder.matchLiteral(pingChar + key);
+                        builder.replacement(pingWithPlayer(key, pingChar, finalSound, volume, pitch));
+                    });
                     break;
                 }
 
                 if (i == -1) return message;
 
-                String key = message.substring(i + 1, second);
+                String key = stringMessage.substring(i + 1, second);
                 if (list.contains(key)) {
-                    message = message.replace(pingChar + key, plugin.getConfig().getString("pings.color", "<gold>") + pingChar + key + "<reset>");
+                    TextColor color = plugin.getConfig().getRichMessage("pings.color", Component.empty().color(NamedTextColor.GOLD)).color();
+                    message = message.replaceText(builder -> {
+                        builder.matchLiteral(pingChar + key);
+                        builder.replacement(Component.text(pingChar + key).color(color));
+                    });
                     continue;
                 }
-                message = message.replace(pingChar + key, pingWithPlayer(key, pingChar, sound, volume, pitch));
+                message = message.replaceText(builder -> {
+                    builder.matchLiteral(pingChar + key);
+                    builder.replacement(pingWithPlayer(key, pingChar, finalSound, volume, pitch));
+                });
                 list.add(key);
             }
             return message;
@@ -68,8 +85,8 @@ public class ChatUtil extends DeleteMessageUtil {
         return message;
     }
 
-    private @NotNull String pingWithPlayer(@NotNull String key, @NotNull String pingChar, Sound sound, float volume, float pitch) {
-        String result = pingChar + key;
+    private @NotNull Component pingWithPlayer(@NotNull String key, @NotNull String pingChar, Sound sound, float volume, float pitch) {
+        Component result = Component.text(pingChar + key);
         Player player = Bukkit.getPlayerExact(key);
         if (player != null && player.isConnected()) {
             boolean bypass = false;
@@ -79,7 +96,8 @@ public class ChatUtil extends DeleteMessageUtil {
             boolean soundOnly = plugin.getConfig().getBoolean("pings.toggle-ping.only-sound", true);
 
             if (bypass && !soundOnly) {
-                result = plugin.getConfig().getString("pings.color", "<gold>") + result + "<reset>";
+                TextColor color = plugin.getConfig().getRichMessage("pings.color", Component.empty().color(NamedTextColor.GOLD)).color();
+                result = result.color(color);
             } else if (bypass) {
                 player.getScheduler().run(plugin, _ -> {
                     player.stopSound(sound);
@@ -118,16 +136,11 @@ public class ChatUtil extends DeleteMessageUtil {
         if (material != null && items) {
             result = Component.empty().color(NamedTextColor.WHITE).append(Component.object(ObjectContents.sprite(material.key())));
         } else {
-            PlayerHeadObjectContents.SkinSource player = Bukkit.getOfflinePlayer(key);
-            if (playerHeads) {
-                result = Component.empty().color(NamedTextColor.WHITE).append(Component.object(player.asObjectContents()));
+            if (playerHeads && PlayerHeadObjectContents.isValidName(key)) {
+                result = Component.empty().color(NamedTextColor.WHITE).append(Component.object(ObjectContents.playerHead(key)));
             }
         }
 
         return result;
-    }
-
-    public DeleteMessageUtil getDeleteMessageUtil() {
-        return super.get();
     }
 }

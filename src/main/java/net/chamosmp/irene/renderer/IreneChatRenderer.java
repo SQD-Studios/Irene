@@ -3,7 +3,6 @@ package net.chamosmp.irene.renderer;
 import io.papermc.paper.chat.ChatRenderer;
 import me.clip.placeholderapi.PlaceholderAPI;
 import net.chamosmp.irene.IrenePlugin;
-import net.chamosmp.irene.commands.CommandManager;
 import net.chamosmp.irene.model.FormatConfig;
 import net.chamosmp.irene.model.HoverConfig;
 import net.chamosmp.irene.util.ChatUtil;
@@ -15,7 +14,9 @@ import net.chamosmp.sqdlib.util.LogType;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.chat.SignedMessage;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
+import net.kyori.adventure.text.object.ObjectContents;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
@@ -27,13 +28,13 @@ import org.jspecify.annotations.Nullable;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 public class IreneChatRenderer implements ChatRenderer {
 
     private final IrenePlugin plugin;
     private final LuckPermsUtil luckPermsUtil;
     private final ChatUtil chatUtil;
-    private final CommandManager commandManager;
     private final ModerationUtil moderationUtil;
 
     private @Nullable SignedMessage signature;
@@ -44,13 +45,12 @@ public class IreneChatRenderer implements ChatRenderer {
 
     private final boolean shouldAddDeleteButton;
 
-    public IreneChatRenderer(IrenePlugin plugin, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil, @Nullable SignedMessage signature, ModerationUtil moderationUtil, CommandManager commandManager, boolean shouldAddDeleteButton) {
+    public IreneChatRenderer(IrenePlugin plugin, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil, @Nullable SignedMessage signature, ModerationUtil moderationUtil, boolean shouldAddDeleteButton) {
         this.plugin = plugin;
         this.luckPermsUtil = luckPermsUtil;
         this.chatUtil = chatUtil;
         this.signature = signature;
         this.moderationUtil = moderationUtil;
-        this.commandManager = commandManager;
         this.shouldAddDeleteButton = shouldAddDeleteButton;
 
         // Make sure the config has at least one format defined
@@ -80,29 +80,6 @@ public class IreneChatRenderer implements ChatRenderer {
      * resources than the whole message)
      */
     public @NonNull Component render(@NonNull Player source, @NonNull Component message) {
-        if (plugin.getConfig().getBoolean("chat-heads")) {
-            String type = plugin.getConfig().getString("chat-heads.type", "").toLowerCase();
-            if ("message".equals(type)) {
-                message = ColorUtil.parse("<head:" + source.getName() + ">").append(message);
-            } else if ("name".equals(type)) {
-                message = message.replaceText(b -> {
-                            b.matchLiteral(source.getName());
-                            b.replacement(ColorUtil.parse("<head:" + source.getName() + ">" + source.getName()));
-                        }
-                );
-            }
-        }
-
-        if (plugin.getConfig().getBoolean("emojis.current-item")) {
-            ItemStack hand = source.getInventory().getItemInMainHand();
-            if (hand.getType() != Material.AIR) {
-                message = message.replaceText(i -> {
-                    i.matchLiteral("[item]");
-                    i.replacement(hand.displayName().hoverEvent(hand));
-                });
-            }
-        }
-
         String stringMessage = PlainTextComponentSerializer.plainText().serialize(message);
         switch (plugin.getConfig().getString("minimessage-formatting", "NONE").toUpperCase()) {
             case "NON_INTERACTABLE":
@@ -126,11 +103,34 @@ public class IreneChatRenderer implements ChatRenderer {
             message = MiniMessage.miniMessage(MiniMessage.Preset.NON_INTERACTABLE).deserialize(stringMessage);
         }
 
-        if (plugin.getConfig().getBoolean("pings.enabled", true)) {
-            message = ColorUtil.parse(chatUtil.pingCheck(ColorUtil.deParse(message), plugin.getConfig().getString("pings.ping-character", "@")));
+        if (plugin.getConfig().getBoolean("chat-heads")) {
+            String type = plugin.getConfig().getString("chat-heads.type", "").toLowerCase();
+            if ("message".equals(type)) {
+                message = Component.object(ObjectContents.playerHead(source)).append(message);
+            } else if ("name".equals(type)) {
+                message = message.replaceText(b -> {
+                            b.matchLiteral(source.getName());
+                            b.replacement(Component.object(ObjectContents.playerHead(source)).append(Component.text(source.getName())));
+                        }
+                );
+            }
         }
 
-        message = ColorUtil.parse(moderationUtil.censorWordFilter(ColorUtil.deParse(message)));
+        if (plugin.getConfig().getBoolean("emojis.current-item")) {
+            ItemStack hand = source.getInventory().getItemInMainHand();
+            if (hand.getType() != Material.AIR) {
+                message = message.replaceText(i -> {
+                    i.matchLiteral("[item]");
+                    i.replacement(hand.displayName().hoverEvent(hand));
+                });
+            }
+        }
+
+        if (plugin.getConfig().getBoolean("pings.enabled", true)) {
+            message = chatUtil.pingCheck(message, plugin.getConfig().getString("pings.ping-character", "@"));
+        }
+
+        message = moderationUtil.censorWordFilter(message);
 
 
         if (plugin.getConfig().getBoolean("emojis.enabled", true)) {
@@ -165,7 +165,7 @@ public class IreneChatRenderer implements ChatRenderer {
 
         if (config == null) {
             LoggerUtil.log(LogType.WARNING, "Could not find format for player, sending the processed message for " + source.getName());
-            return source.displayName().append(ColorUtil.parse(" <gray>»</gray> ")).append(message);
+            return ChatRenderer.defaultRenderer().render(source, source.displayName(), message, Bukkit.getConsoleSender());
         }
 
         Component format = config.getFormat();
@@ -181,7 +181,6 @@ public class IreneChatRenderer implements ChatRenderer {
 
         placeholders.put("prefix", prefix);
         placeholders.put("suffix", suffix);
-        placeholders.put("message", ColorUtil.deParse(message));
         placeholders.put("name", source.getName());
         placeholders.put("group", primaryGroup);
 
@@ -198,8 +197,13 @@ public class IreneChatRenderer implements ChatRenderer {
             placeholders.put(placeholder, value);
         }
 
+
+        Component finalMessage = message;
         if (plugin.getConfig().getBoolean("chat-formats.enabled")) {
-            return ColorUtil.parse(source, stringFormat, placeholders);
+            return ColorUtil.parse(source, stringFormat, placeholders).replaceText(builder -> {
+                builder.matchLiteral("%message%");
+                builder.replacement(finalMessage);
+            });
         } else {
             return ChatRenderer.defaultRenderer().render(source, source.displayName(), message, Bukkit.getConsoleSender());
         }
@@ -207,16 +211,8 @@ public class IreneChatRenderer implements ChatRenderer {
 
     @Override
     public @NonNull Component render(@NonNull Player source, @NonNull Component sourceDisplayName, @NonNull Component message, @NonNull Audience viewer) {
-        if (!(viewer instanceof Player)) {
-            // If the viewer is not a player (e.g., console), we can just use the source as the viewer for PlaceholderAPI
-            viewer = source;
-        }
-
         if (signature != null && shouldAddDeleteButton)
-            message = message.append(chatUtil.getDeleteMessageUtil().createDeleteButton(signature, source, viewer));
-
-        if (IS_PAPI_ENABLED)
-            message = ColorUtil.parse(PlaceholderAPI.setRelationalPlaceholders(source, (Player) viewer, ColorUtil.deParse(message)));
+            message = message.append(chatUtil.createDeleteButton(signature, source, viewer));
 
         return message;
     }

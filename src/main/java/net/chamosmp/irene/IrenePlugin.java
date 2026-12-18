@@ -3,9 +3,11 @@ package net.chamosmp.irene;
 import com.sqdstudios.irene.api.IreneApi;
 import com.sqdstudios.irene.api.channel.ChannelService;
 import github.scarsz.discordsrv.DiscordSRV;
+import io.papermc.paper.command.brigadier.Commands;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import net.chamosmp.irene.channels.ChannelManager;
+import net.chamosmp.irene.channels.CommandChannelManager;
 import net.chamosmp.irene.commands.*;
 import net.chamosmp.irene.commands.message.MessageCommandBrigadier;
 import net.chamosmp.irene.commands.message.RespondCommandBrigadier;
@@ -47,6 +49,7 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
     private ChatUtil chatUtil;
     private ChatLoggerUtil logger;
     private ChannelManager channelManager;
+    private CommandChannelManager commandChannelManager;
 
     private CommandManager commandManager;
 
@@ -91,19 +94,20 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
         this.moderationUtil = new ModerationUtil(this);
         this.chatUtil = new ChatUtil(this, new DialogUtil(this));
         this.commandManager = new CommandManager(this, moderationUtil);
+        this.commandChannelManager = new CommandChannelManager(channelManager);
 
-        new ChatMessageListener(this, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, commandManager, logger);
+        new ChatMessageListener(this, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, commandManager, logger, channelManager);
         new JoinLeaveListener(this, luckPermsUtil);
 
         if (getConfig().getBoolean("disable-chat-reporting")) {
             if (Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
-                new ChatReportListener(this, logger, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, commandManager, false), commandManager, messageMessaging, moderationUtil);
+                new ChatReportListener(this, logger, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, false), commandManager, messageMessaging, moderationUtil);
             } else {
                 LoggerUtil.log(LogType.WARNING, "PacketEvents is not installed! We cannot disable chat reporting until this issue is resolved");
             }
         } else if (getConfig().getBoolean("geyser.secure-profile-bypass")) {
             if (Bukkit.getPluginManager().isPluginEnabled("floodgate") && Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
-                new GeyserChatListener(this, logger, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, commandManager, false), commandManager, messageMessaging, moderationUtil);
+                new GeyserChatListener(this, logger, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, false), commandManager, messageMessaging, moderationUtil);
             } else {
                 LoggerUtil.log(LogType.WARNING, "Floodgate and/or PacketEvents are not installed in the server! This won't allow bedrock players to chat without disabling enforced chat profiles");
             }
@@ -132,9 +136,14 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
     @Override
     public void reloadConfig() {
         super.reloadConfig();
-        moderationUtil.reloadConfig();
-        channelManager.reloadConfig();
-        logger.reload();
+        if (moderationUtil != null)
+            moderationUtil.reloadConfig();
+        if (channelManager != null)
+            channelManager.reloadConfig();
+        if (logger != null)
+            logger.reload();
+        if (chatUtil != null)
+            chatUtil.reload();
         this.broadcastConfig = ConfigUtil.loadDataFile(this, "broadcast.yml");
     }
 
@@ -142,11 +151,13 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
     public void registerCommands() {
         this.getLifecycleManager().registerEventHandler(LifecycleEvents.COMMANDS.newHandler(event -> {
             try {
-                IreneCommandBrigadier.register(event.registrar(), this, moderationUtil, messageMessaging, luckPermsUtil, commandManager, chatUtil);
-                BroadcastCommandBrigadier.register(event.registrar(), broadcastConfig);
+                Commands registrar = event.registrar();
+
+                IreneCommandBrigadier.register(registrar, this, moderationUtil, messageMessaging, luckPermsUtil, commandManager, chatUtil, logger, channelManager);
+                BroadcastCommandBrigadier.register(registrar, broadcastConfig);
 
                 if (getConfig().getBoolean("private-message.enabled", true)) {
-                    event.registrar().register(
+                    registrar.register(
                             MessageCommandBrigadier.create(
                                     getConfig().getString("private-message.name", "msg"),
                                     this,
@@ -159,7 +170,7 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
 
                     // Respond Command
                     if (getConfig().getBoolean("private-message.respond.enabled", true)) {
-                        event.registrar().register(
+                        registrar.register(
                                 RespondCommandBrigadier.create(
                                         getConfig().getString("private-message.respond.name", "r"),
                                         this,
@@ -174,7 +185,7 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
 
 
                 if (getConfig().getBoolean("pings.toggle-ping.enabled")) {
-                    event.registrar().register(
+                    registrar.register(
                             PingToggleCommandBrigadier.create(getConfig().getString("pings.toggle-ping.command", "pingtoggle"), this),
                             "",
                             getConfig().getStringList("pings.toggle-ping.aliases")
@@ -183,11 +194,22 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
 
                 if (getConfig().getBoolean("ignore.enabled")) {
                     new LuckpermsGroupsImpl(luckPermsUtil);
-                    event.registrar().register(
-                            IgnoreCommandBrigadier.create(commandManager, this),
-                            "",
-                            List.of()
+                    registrar.register(
+                            IgnoreCommandBrigadier.create(commandManager, this)
                     );
+                }
+
+                if (channelManager.isEnabled) {
+                    String rootCommand = channelManager.config.getString("root-command");
+                    if (rootCommand != null) {
+                        registrar.register(
+                                ChannelCommandBrigadier.create(rootCommand, channelManager, commandChannelManager)
+                        );
+                    }
+
+                    commandChannelManager.commandsToBeRegistered.forEach(node -> {
+                        registrar.register(node);
+                    });
                 }
             } catch (Exception e) {
                 throw new CommandRegisterException("Failed to register the commands!", e);
@@ -199,11 +221,11 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
         if (getConfig().getBoolean("messaging.enabled", false)) {
             switch (getConfig().getString("messaging.database", "REDIS").toUpperCase()) {
                 case "REDIS":
-                    messageMessaging = new RedisMessage(this, logger);
+                    messageMessaging = new RedisMessage(this, logger, commandManager);
                 case "NATS":
-                    messageMessaging = new NatsMessage(this, logger);
+                    messageMessaging = new NatsMessage(this, logger, commandManager);
                 case "RABBITMQ":
-                    messageMessaging = new RabbitMessage(this, logger);
+                    messageMessaging = new RabbitMessage(this, logger, commandManager);
             }
         }
     }

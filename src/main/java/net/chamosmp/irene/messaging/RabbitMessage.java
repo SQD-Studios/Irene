@@ -24,8 +24,6 @@ import java.util.concurrent.Future;
 
 public class RabbitMessage implements MessageMessaging {
 
-    private static final String CHANNEL_NAME = "irene-rabbitmq-message:";
-
     private final IrenePlugin plugin;
     private final ChatLoggerUtil logger;
     private final CommandManager commandManager;
@@ -49,7 +47,7 @@ public class RabbitMessage implements MessageMessaging {
 
             connection = factory.newConnection();
             channel = connection.createChannel();
-            channel.exchangeDeclare(CHANNEL_NAME, "fanout");
+            channel.exchangeDeclare(MESSAGE_CHANNEL_NAME, "fanout");
 
             LoggerUtil.log(LogType.INFO, "Connected to RabbitMQ");
 
@@ -106,7 +104,7 @@ public class RabbitMessage implements MessageMessaging {
                 String stringMessage = ColorUtil.deParse(message) + MessageMessaging.temporaryServerUuid + senderUuid;
                 byte[] messageBytes = stringMessage.getBytes(StandardCharsets.UTF_8);
 
-                channel.basicPublish(CHANNEL_NAME, "", null, messageBytes);
+                channel.basicPublish(MESSAGE_CHANNEL_NAME, "", null, messageBytes);
             } catch (Exception e) {
                 e.printStackTrace();
             }
@@ -117,7 +115,7 @@ public class RabbitMessage implements MessageMessaging {
     public void onMessage() {
         try {
             String queueName = channel.queueDeclare().getQueue();
-            channel.queueBind(queueName, CHANNEL_NAME, "");
+            channel.queueBind(queueName, MESSAGE_CHANNEL_NAME, "");
 
             DeliverCallback deliverCallback = (_, delivery) -> {
                 String stringMessage = new String(delivery.getBody(), StandardCharsets.UTF_8);
