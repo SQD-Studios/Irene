@@ -18,7 +18,7 @@ public class LuckpermsGroupsImpl {
 
     @LuckpermsGroups
     public static CompletableFuture<Suggestions> getSuggestions(CommandContext<CommandSourceStack> commandContext, SuggestionsBuilder suggestionsBuilder) {
-        util.getLuckPerms().getGroupManager().getLoadedGroups()
+        util.luckPerms().getGroupManager().getLoadedGroups()
                 .forEach(
                         group -> suggestionsBuilder.suggest(group.getName())
                 );

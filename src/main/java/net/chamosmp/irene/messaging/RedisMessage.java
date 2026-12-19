@@ -8,35 +8,22 @@ import io.lettuce.core.pubsub.api.async.RedisPubSubAsyncCommands;
 import net.chamosmp.irene.IrenePlugin;
 import net.chamosmp.irene.commands.CommandManager;
 import net.chamosmp.irene.util.ChatLoggerUtil;
-import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.LoggerUtil;
 import net.chamosmp.sqdlib.util.LogType;
 import net.kyori.adventure.text.Component;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.FileConfiguration;
-import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
 
-import java.util.List;
 import java.util.UUID;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.Future;
 
-public class RedisMessage implements MessageMessaging {
-
-    private final IrenePlugin plugin;
-    private final ChatLoggerUtil logger;
-    private final CommandManager commandManager;
+public class RedisMessage extends AbstractMessageMessaging {
 
     private RedisClient redisClient;
     private StatefulRedisPubSubConnection<String, String> connection;
     RedisPubSubAsyncCommands<String, String> async;
 
     public RedisMessage(IrenePlugin plugin, ChatLoggerUtil logger, CommandManager commandManager) {
-        this.plugin = plugin;
-        this.logger = logger;
-        this.commandManager = commandManager;
-
+        super(plugin, logger, commandManager);
         connect();
     }
 
@@ -73,30 +60,12 @@ public class RedisMessage implements MessageMessaging {
 
     @Override
     public @NonNull RedisFuture<Long> sendMessage(@NonNull Component message, @NonNull UUID senderUuid) {
-        return async.publish(MESSAGE_CHANNEL_NAME, ColorUtil.deParse(message) + MessageMessaging.temporaryServerUuid + senderUuid);
+        return publish(MessageMessaging.chatPayload(message, senderUuid, null));
     }
 
     @Override
-    public @NonNull Future<?> sendPrivateMessage(@NotNull Component message, @NonNull String sender, @NonNull String recipient) {
-        return CompletableFuture.runAsync(() -> {
-        });
-    }
-
-    @Override
-    public @NonNull Future<?> updateAddPlayer(@NonNull String uuid) {
-        return CompletableFuture.runAsync(() -> {
-        });
-    }
-
-    @Override
-    public @NonNull Future<?> updateRemovePlayer(@NonNull String uuid) {
-        return CompletableFuture.runAsync(() -> {
-        });
-    }
-
-    @Override
-    public @NonNull List<OfflinePlayer> getPlayersOnNetwork() {
-        return List.of();
+    protected @NonNull RedisFuture<Long> publish(@NonNull String payload) {
+        return async.publish(MESSAGE_CHANNEL_NAME, payload);
     }
 
     @Override
@@ -104,8 +73,8 @@ public class RedisMessage implements MessageMessaging {
         connection.addListener(new RedisPubSubAdapter<>() {
             @Override
             public void message(String channel, String stringMessage) {
-                if (channel.equals(MESSAGE_CHANNEL_NAME) && MessageMessaging.isNotSameUuidAsMessage(stringMessage)) {
-                    sendMessageToServer(logger, stringMessage, commandManager);
+                if (channel.equals(MESSAGE_CHANNEL_NAME)) {
+                    handleIncoming(stringMessage);
                 }
             }
         });
@@ -113,9 +82,15 @@ public class RedisMessage implements MessageMessaging {
 
     @Override
     public void closeConnection() {
-        async.unsubscribe(MESSAGE_CHANNEL_NAME);
-        connection.close();
-        redisClient.close();
+        if (async != null) {
+            async.unsubscribe(MESSAGE_CHANNEL_NAME);
+        }
+        if (connection != null) {
+            connection.close();
+        }
+        if (redisClient != null) {
+            redisClient.close();
+        }
         LoggerUtil.log(LogType.INFO, "Closed connection to Redis");
     }
 }

@@ -16,20 +16,31 @@ public class DeleteMessageUtil {
 
     private final IrenePlugin plugin;
     private final DialogUtil dialogUtil;
-    public boolean isEnabled;
+    public volatile boolean isEnabled;
+
+    private volatile Component deleteButtonTemplate = Component.empty();
 
     public DeleteMessageUtil(IrenePlugin plugin, DialogUtil dialogUtil) {
         this.plugin = plugin;
         this.dialogUtil = dialogUtil;
+        init();
+    }
+
+    private void init() {
         this.isEnabled = plugin.getConfig().getBoolean("deletions.enabled", false);
+        this.deleteButtonTemplate = ColorUtil.parse(
+                plugin.getConfig().getString(
+                        "deletions.delete-button",
+                        "<b><dark_gray>[</dark_gray><red>X</red><dark_gray>]</dark_gray></b>"
+                )
+        );
     }
 
     public @NonNull Component createDeleteButton(SignedMessage messageSignature, Player player, Audience viewer) {
         if (!isEnabled) return Component.empty();
         if (!player.equals(viewer)) return Component.empty();
 
-        Component deleteButton = ColorUtil.parse(plugin.getConfig().getString("deletions.delete-button", "<b><dark_gray>[</dark_gray><red>X</red><dark_gray>]</dark_gray></b>"));
-        deleteButton = deleteButton.clickEvent(ClickEvent.callback(i -> {
+        Component deleteButton = deleteButtonTemplate.clickEvent(ClickEvent.callback(i -> {
             if (i.equals(player)) {
                 if (!plugin.getConfig().getBoolean("deletions.use-dialog", true)) {
                     Bukkit.getServer().deleteMessage(messageSignature);
@@ -47,7 +58,7 @@ public class DeleteMessageUtil {
     }
 
     public void reload() {
-        isEnabled = plugin.getConfig().getBoolean("deletions.enabled", false);
+        init();
     }
 
     public static void deleteAllChat() {

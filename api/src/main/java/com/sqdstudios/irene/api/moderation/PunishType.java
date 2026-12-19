@@ -1,4 +1,4 @@
-package net.chamosmp.irene.util;
+package com.sqdstudios.irene.api.moderation;
 
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import org.bukkit.Bukkit;

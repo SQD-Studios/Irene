@@ -6,49 +6,57 @@ import com.github.retrooper.packetevents.event.PacketListenerPriority;
 import com.github.retrooper.packetevents.event.PacketReceiveEvent;
 import com.github.retrooper.packetevents.protocol.packettype.PacketType;
 import com.github.retrooper.packetevents.wrapper.play.client.WrapperPlayClientChatMessage;
+import com.sqdstudios.irene.api.channel.ChatChannel;
 import com.sqdstudios.irene.api.event.IreneChatEvent;
 import com.sqdstudios.irene.api.moderation.ModerationResult;
+import net.chamosmp.irene.IrenePlugin;
+import net.chamosmp.irene.channels.ChannelManager;
 import net.chamosmp.irene.commands.CommandManager;
 import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.renderer.IreneChatRenderer;
-import net.chamosmp.irene.util.ChatLoggerUtil;
-import net.chamosmp.irene.util.FakeSignedMessage;
-import net.chamosmp.irene.util.ModerationUtil;
+import net.chamosmp.irene.util.*;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
-import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Nullable;
 
-import java.util.List;
-
 public class ChatReportListener implements PacketListener {
-    private final Plugin plugin;
+    private final IrenePlugin plugin;
     private final ChatLoggerUtil logger;
-    private final IreneChatRenderer ireneChatRenderer;
+    private final LuckPermsUtil luckPermsUtil;
+    private final ChatUtil chatUtil;
     private final CommandManager commandManager;
     private final @Nullable MessageMessaging messageMessaging;
     private final ModerationUtil moderationUtil;
+    private final @Nullable ChannelManager channelManager;
 
-    public ChatReportListener(Plugin plugin, ChatLoggerUtil logger, IreneChatRenderer ireneChatRenderer, CommandManager commandManager, @Nullable MessageMessaging messageMessaging, ModerationUtil moderationUtil) {
+    public ChatReportListener(IrenePlugin plugin, ChatLoggerUtil logger, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil,
+                              CommandManager commandManager, @Nullable MessageMessaging messageMessaging,
+                              ModerationUtil moderationUtil, @Nullable ChannelManager channelManager) {
         this.plugin = plugin;
         this.logger = logger;
-        this.ireneChatRenderer = ireneChatRenderer;
+        this.luckPermsUtil = luckPermsUtil;
+        this.chatUtil = chatUtil;
         this.commandManager = commandManager;
         this.messageMessaging = messageMessaging;
         this.moderationUtil = moderationUtil;
+        this.channelManager = channelManager;
 
         PacketEvents.getAPI().getEventManager().registerListener(this, PacketListenerPriority.LOW);
     }
 
-    protected ChatReportListener(Plugin plugin, ChatLoggerUtil logger, IreneChatRenderer ireneChatRenderer, boolean isBedrock, CommandManager commandManager, @Nullable MessageMessaging messageMessaging, ModerationUtil moderationUtil) {
+    protected ChatReportListener(IrenePlugin plugin, ChatLoggerUtil logger, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil,
+                                 boolean isBedrock, CommandManager commandManager,
+                                 @Nullable MessageMessaging messageMessaging, ModerationUtil moderationUtil,
+                                 @Nullable ChannelManager channelManager) {
         this.plugin = plugin;
         this.logger = logger;
-        this.ireneChatRenderer = ireneChatRenderer;
+        this.luckPermsUtil = luckPermsUtil;
+        this.chatUtil = chatUtil;
         this.commandManager = commandManager;
         this.messageMessaging = messageMessaging;
         this.moderationUtil = moderationUtil;
+        this.channelManager = channelManager;
 
         if (!isBedrock)
             PacketEvents.getAPI().getEventManager().registerListener(this, PacketListenerPriority.LOW);
@@ -59,67 +67,71 @@ public class ChatReportListener implements PacketListener {
         if (event.getPacketType() != PacketType.Play.Client.CHAT_MESSAGE) return;
 
         String message = new WrapperPlayClientChatMessage(event).getMessage();
+        Player player = event.getPlayer();
+
         event.setCancelled(true);
 
-        Bukkit.getGlobalRegionScheduler().run(plugin, _ -> {
-            Player player = event.getPlayer();
+        Bukkit.getGlobalRegionScheduler().run(plugin, _ -> handle(player, message));
+    }
 
-            Component renderedOnce = ireneChatRenderer.render(player, Component.text(message));
-            FakeSignedMessage sm = new FakeSignedMessage(
-                    renderedOnce,
-                    message,
-                    player
-            );
-            ireneChatRenderer.setSignature(sm);
+    private void handle(Player player, String message) {
+        // A renderer per message avoids the signature race when multiple players chat concurrently.
+        IreneChatRenderer renderer = new IreneChatRenderer(plugin, luckPermsUtil, chatUtil, null, moderationUtil, true);
 
-            ModerationResult moderationResult = moderationUtil.moderateMessage(player, message);
-            IreneChatEvent ireneChatEvent = new IreneChatEvent(Component.text(message), player, moderationResult);
-            ireneChatEvent.callEvent();
+        Component renderedOnce = renderer.render(player, Component.text(message));
+        FakeSignedMessage baseMessage = new FakeSignedMessage(renderedOnce, message, player);
+        renderer.setSignature(baseMessage);
 
-            if (ireneChatEvent.isCancelled()) {
-                event.setCancelled(true);
-                return;
+        ModerationResult moderationResult = moderationUtil.moderateMessage(player, message);
+        IreneChatEvent ireneChatEvent = new IreneChatEvent(Component.text(message), player, moderationResult);
+        ireneChatEvent.callEvent();
+
+        if (ireneChatEvent.isCancelled()) {
+            return;
+        }
+
+        if (!ireneChatEvent.originalModerationResult().shouldBlockMessage() && ireneChatEvent.moderationResult().shouldBlockMessage()) {
+            Component moderationMessage = ireneChatEvent.moderationMessage();
+            if (moderationMessage != null) {
+                if (ireneChatEvent.shouldAddPrefixToModerationMessage)
+                    moderationMessage = moderationUtil.messagePrefix.append(moderationMessage);
+                player.sendMessage(moderationMessage);
+            }
+            return;
+        } else if (ireneChatEvent.originalModerationResult().shouldBlockMessage()) {
+            return;
+        }
+
+        ChatChannel channel = channelManager != null ? channelManager.getChannel(player) : null;
+        if (messageMessaging != null) {
+            messageMessaging.sendMessage(renderedOnce, player.getUniqueId(), channel != null ? channel.name() : null);
+        }
+        logger.normal(renderedOnce);
+
+        // The delete button is only shown to the sender, so the per-viewer render is needed at most once.
+        FakeSignedMessage senderMessage = baseMessage;
+        if (chatUtil.isEnabled) {
+            Component withDeleteButton = renderer.render(player, player.displayName(), renderedOnce, player);
+            senderMessage = new FakeSignedMessage(baseMessage, withDeleteButton);
+        }
+
+        FakeSignedMessage finalSenderMessage = senderMessage;
+        Bukkit.getServer().forEachAudience(audience -> {
+            if (audience instanceof Player viewerPlayer) {
+                if (commandManager.getIgnoredUuids(viewerPlayer).contains(player.getUniqueId())) {
+                    return;
+                }
+
+                if (channel != null && channelManager != null
+                        && !channel.canAudienceSee(player, audience, channelManager.getChannel(viewerPlayer))) {
+                    return;
+                }
             }
 
-            if (!ireneChatEvent.originalModerationResult().shouldBlockMessage() && ireneChatEvent.moderationResult().shouldBlockMessage()) {
-                event.setCancelled(true); // Cancels the event if the moderation check fails.
-                Component moderationMessage = ireneChatEvent.moderationMessage();
-                if (moderationMessage != null) {
-                    if (ireneChatEvent.shouldAddPrefixToModerationMessage)
-                        moderationMessage = moderationUtil.messagePrefix.append(moderationMessage);
-                    player.sendMessage(moderationMessage);
-                }
-                return;
-            } else if (ireneChatEvent.originalModerationResult().shouldBlockMessage()) {
-                event.setCancelled(true);
-                return;
-            }
-            if (messageMessaging != null) {
-                messageMessaging.sendMessage(renderedOnce, player.getUniqueId());
-            }
-            logger.normal(renderedOnce);
-
-            event.setCancelled(true);
-
-            Bukkit.getServer().forEachAudience(audience -> {
-                boolean ignored = false;
-                if ((audience instanceof Player viewerPlayer)) {
-                    List<OfflinePlayer> players = commandManager.getIgnoredPlayers(viewerPlayer);
-                    ignored = players != null && players.contains(player);
-                }
-
-                if (!ignored) {
-                    Component rendered = ireneChatRenderer.render(
-                            player,
-                            player.displayName(),
-                            renderedOnce,
-                            audience
-                    );
-
-                    sm.setMessage(rendered);
-                    audience.sendMessage(sm, sm);
-                }
-            });
+            FakeSignedMessage outgoing = audience instanceof Player viewer && viewer.equals(player)
+                    ? finalSenderMessage
+                    : baseMessage;
+            audience.sendMessage(outgoing, outgoing);
         });
     }
 }

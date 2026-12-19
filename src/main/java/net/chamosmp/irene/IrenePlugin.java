@@ -19,8 +19,9 @@ import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.messaging.NatsMessage;
 import net.chamosmp.irene.messaging.RabbitMessage;
 import net.chamosmp.irene.messaging.RedisMessage;
+import net.chamosmp.irene.model.ChatSettings;
 import net.chamosmp.irene.model.RepeatedBroadcast;
-import net.chamosmp.irene.renderer.IreneChatRenderer;
+import net.chamosmp.irene.renderer.ChatFormatRegistry;
 import net.chamosmp.irene.util.ChatLoggerUtil;
 import net.chamosmp.irene.util.ChatUtil;
 import net.chamosmp.irene.util.LuckPermsUtil;
@@ -32,6 +33,7 @@ import org.bstats.bukkit.Metrics;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 import org.bukkit.plugin.ServicePriority;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
@@ -39,7 +41,6 @@ import org.jetbrains.annotations.Nullable;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
-import java.util.concurrent.atomic.AtomicReference;
 
 public class IrenePlugin extends JavaPlugin implements IreneApi {
 
@@ -53,7 +54,13 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
 
     private CommandManager commandManager;
 
+    private ChatSettings chatSettings;
+    private ChatFormatRegistry chatFormats;
+
     private YamlConfiguration broadcastConfig;
+    private int broadcastEveryTicks;
+
+    private volatile List<RepeatedBroadcast> broadcasts = List.of();
 
     public boolean debug = getConfig().getBoolean("debug", false);
 
@@ -70,6 +77,17 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
         new LoggerUtil("<red>Irene</red>| ");
         new Metrics(this, 34212);
 
+        this.broadcastConfig = ConfigUtil.loadDataFile(this, "broadcast.yml");
+        this.broadcastEveryTicks = broadcastConfig.getInt("repeated.every-s", 60) * 20;
+
+        this.logger = new ChatLoggerUtil(this);
+
+        this.luckPermsUtil = new LuckPermsUtil(this);
+        this.moderationUtil = new ModerationUtil(this);
+        this.chatUtil = new ChatUtil(this, new DialogUtil(this));
+        this.commandManager = new CommandManager(this, moderationUtil);
+        this.commandChannelManager = new CommandChannelManager(channelManager);
+
         if (debug) {
             LoggerUtil.log(LogType.INFO, "Debug mode is enabled.");
             new DebugListener(this);
@@ -80,7 +98,10 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
         }
         ConfigUtil.loadOrAdapt(this, "config.yml", List.of("chat-formats."));
 
-        this.broadcastConfig = ConfigUtil.loadDataFile(this, "broadcast.yml");
+        this.chatSettings = ChatSettings.load(getConfig());
+        this.chatFormats = new ChatFormatRegistry(this);
+        this.chatUtil.reload();
+        loadBroadcasts();
 
         scheduleBroadcast();
 
@@ -88,32 +109,33 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
 
         registerCommands();
 
-        this.logger = new ChatLoggerUtil(this);
-
-        this.luckPermsUtil = new LuckPermsUtil(this);
-        this.moderationUtil = new ModerationUtil(this);
-        this.chatUtil = new ChatUtil(this, new DialogUtil(this));
-        this.commandManager = new CommandManager(this, moderationUtil);
-        this.commandChannelManager = new CommandChannelManager(channelManager);
-
         new ChatMessageListener(this, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, commandManager, logger, channelManager);
-        new JoinLeaveListener(this, luckPermsUtil);
+        new JoinLeaveListener(this, luckPermsUtil, commandManager, moderationUtil, messageMessaging, channelManager);
 
         if (getConfig().getBoolean("disable-chat-reporting")) {
             if (Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
-                new ChatReportListener(this, logger, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, false), commandManager, messageMessaging, moderationUtil);
+                new ChatReportListener(this, logger, luckPermsUtil, chatUtil, commandManager, messageMessaging, moderationUtil, channelManager);
             } else {
                 LoggerUtil.log(LogType.WARNING, "PacketEvents is not installed! We cannot disable chat reporting until this issue is resolved");
             }
         } else if (getConfig().getBoolean("geyser.secure-profile-bypass")) {
             if (Bukkit.getPluginManager().isPluginEnabled("floodgate") && Bukkit.getPluginManager().isPluginEnabled("packetevents")) {
-                new GeyserChatListener(this, logger, new IreneChatRenderer(this, luckPermsUtil, chatUtil, null, moderationUtil, false), commandManager, messageMessaging, moderationUtil);
+                new GeyserChatListener(this, logger, luckPermsUtil, chatUtil, commandManager, messageMessaging, moderationUtil, channelManager);
             } else {
                 LoggerUtil.log(LogType.WARNING, "Floodgate and/or PacketEvents are not installed in the server! This won't allow bedrock players to chat without disabling enforced chat profiles");
             }
         }
 
         setupDiscord();
+
+        PingToggleCommand.init(this);
+        for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+            commandManager.loadIgnored(onlinePlayer);
+            PingToggleCommand.load(onlinePlayer);
+            if (messageMessaging != null) {
+                messageMessaging.updateAddPlayer(onlinePlayer.getUniqueId().toString());
+            }
+        }
 
         LoggerUtil.log(LogType.INFO, "Irene is waiting for chat events...");
     }
@@ -129,7 +151,9 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
             messageMessaging.closeConnection();
         }
 
-        logger.close();
+        if (logger != null) {
+            logger.close();
+        }
         LoggerUtil.log(LogType.INFO, "Irene has been disabled successfully.");
     }
 
@@ -144,7 +168,12 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
             logger.reload();
         if (chatUtil != null)
             chatUtil.reload();
+        this.chatSettings = ChatSettings.load(getConfig());
+        if (chatFormats != null)
+            chatFormats.reload();
         this.broadcastConfig = ConfigUtil.loadDataFile(this, "broadcast.yml");
+        this.broadcastEveryTicks = broadcastConfig.getInt("repeated.every-s", 60) * 20;
+        loadBroadcasts();
     }
 
     @SuppressWarnings("all")
@@ -222,12 +251,20 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
             switch (getConfig().getString("messaging.database", "REDIS").toUpperCase()) {
                 case "REDIS":
                     messageMessaging = new RedisMessage(this, logger, commandManager);
+                    break;
                 case "NATS":
                     messageMessaging = new NatsMessage(this, logger, commandManager);
+                    break;
                 case "RABBITMQ":
                     messageMessaging = new RabbitMessage(this, logger, commandManager);
+                    break;
             }
         }
+        commandManager.setMessageMessaging(messageMessaging);
+    }
+
+    public @Nullable MessageMessaging messageMessaging() {
+        return messageMessaging;
     }
 
     public void setupDiscord() {
@@ -250,37 +287,47 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
             if (message == null || message.message() == null) return;
 
             Bukkit.getServer().sendMessage(ColorUtil.parse(message.message()));
-        }, ConfigUtil.loadDataFile(this, "broadcast.yml").getInt("repeated.every-s", 60));
+        }, broadcastEveryTicks);
+    }
+
+    private void loadBroadcasts() {
+        ConfigurationSection section = broadcastConfig.getConfigurationSection("repeated.messages");
+        if (section == null) {
+            this.broadcasts = List.of();
+            return;
+        }
+
+        List<RepeatedBroadcast> loaded = new ArrayList<>();
+        for (String key : section.getKeys(false)) {
+            String message = section.getString(key + ".message");
+            if (message != null) {
+                loaded.add(new RepeatedBroadcast(section.getInt(key + ".chance"), message));
+            }
+        }
+        this.broadcasts = List.copyOf(loaded);
     }
 
     private @Nullable RepeatedBroadcast getRandomBroadcast() {
-        ConfigurationSection section = broadcastConfig.getConfigurationSection("repeated.messages");
-        if (section == null) return null;
-
-        AtomicReference<List<RepeatedBroadcast>> broadcasts = new AtomicReference<>(new ArrayList<>());
-        section.getKeys(false).forEach(key -> {
-            broadcasts.get().add(new RepeatedBroadcast(
-                    section.getInt(key + ".chance"),
-                    section.getString(key + ".message", null)
-            ));
-        });
-        List<RepeatedBroadcast> broadcastList = broadcasts.get();
+        List<RepeatedBroadcast> broadcastList = broadcasts;
         if (broadcastList.isEmpty()) return null;
 
-        RepeatedBroadcast selected = null;
-
-        int attempts = 0;
-        while (attempts < 10) {
+        for (int attempts = 0; attempts < 10; attempts++) {
             RepeatedBroadcast reward = broadcastList.get(ThreadLocalRandom.current().nextInt(broadcastList.size()));
             double chance = ThreadLocalRandom.current().nextDouble(0, 100);
             if (reward.chance() >= 100 || reward.chance() >= chance) {
-                selected = reward;
-                break;
+                return reward;
             }
-            attempts++;
         }
 
-        return selected;
+        return null;
+    }
+
+    public ChatSettings chatSettings() {
+        return chatSettings;
+    }
+
+    public ChatFormatRegistry chatFormats() {
+        return chatFormats;
     }
 
     @Override

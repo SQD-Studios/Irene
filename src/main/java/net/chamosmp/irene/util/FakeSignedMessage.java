@@ -14,26 +14,44 @@ import java.util.Random;
 
 public class FakeSignedMessage implements SignedMessage, ChatType.Bound {
 
-    private final Random random = new Random();
+    private static final Random RANDOM = new Random();
 
     private Component message;
     private String stringMessage;
 
-    private final Instant timestamp = Instant.now();
-    private final long salt = random.nextLong();
+    private final Instant timestamp;
+    private final long salt;
     private final byte[] signature;
 
     private final Player player;
 
     public FakeSignedMessage(Component message, String stringMessage, Player player) {
+        this(message, stringMessage, player, Instant.now(), RANDOM.nextLong(), randomBytes());
+    }
+
+    /**
+     * Creates a copy that shares the signature, timestamp and salt but displays a different
+     * component. Used so the sender can get an extra delete button without changing what other
+     * viewers receive, while still deleting the same signed message.
+     */
+    public FakeSignedMessage(FakeSignedMessage original, Component message) {
+        this(message, original.stringMessage, original.player, original.timestamp, original.salt, original.signature);
+    }
+
+    private FakeSignedMessage(Component message, String stringMessage, Player player,
+                              Instant timestamp, long salt, byte[] signature) {
         this.message = message;
         this.stringMessage = stringMessage;
-
         this.player = player;
+        this.timestamp = timestamp;
+        this.salt = salt;
+        this.signature = signature;
+    }
 
+    private static byte[] randomBytes() {
         byte[] bytes = new byte[256];
-        random.nextBytes(bytes);
-        this.signature = bytes;
+        RANDOM.nextBytes(bytes);
+        return bytes;
     }
 
     public void setMessage(Component message) {

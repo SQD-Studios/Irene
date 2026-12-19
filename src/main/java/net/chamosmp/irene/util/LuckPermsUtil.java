@@ -6,46 +6,27 @@ import net.chamosmp.sqdlib.util.LogType;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.cacheddata.CachedMetaData;
 import net.luckperms.api.model.user.User;
+import net.luckperms.api.model.user.UserManager;
+import net.luckperms.api.platform.PlayerAdapter;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
-import org.jetbrains.annotations.Unmodifiable;
 
-import java.util.List;
-import java.util.Map;
 import java.util.Objects;
 
-public class LuckPermsUtil {
-    private LuckPerms luckPerms;
-
-    private final Plugin plugin;
-
+public record LuckPermsUtil(LuckPerms luckPerms, PlayerAdapter<Player> playerAdapter, UserManager userManager) {
     public LuckPermsUtil(Plugin plugin) {
-        this.plugin = plugin;
-
-        initialize();
-    }
-
-    public void initialize() {
         final RegisteredServiceProvider<LuckPerms> luckPermsProvider = plugin.getServer().getServicesManager().getRegistration(LuckPerms.class);
-        luckPerms = (luckPermsProvider != null) ? luckPermsProvider.getProvider() : null;
-        if (luckPerms == null) {
+
+        if (luckPermsProvider == null) {
             LoggerUtil.log(LogType.SEVERE, "LuckPerms is not available! Irene will not function properly.");
             throw new PluginNotFoundException("Irene needs LuckPerms to function! This may (And is) an api mistake from LuckPerms");
         }
         LoggerUtil.log(LogType.INFO, "LuckPerms found, using it for chat formatting.");
-    }
 
-    /**
-     * Gets the name of the holders primary group.
-     *
-     * @param player The player to get the group from
-     * @return the name of the primary group
-     */
-    public @Nullable String getPrimaryGroup(@NotNull Player player) {
-        return getCachedMetaData(player).getPrimaryGroup();
+        LuckPerms lp = luckPermsProvider.getProvider();
+        this(lp, lp.getPlayerAdapter(Player.class), lp.getUserManager());
     }
 
     /**
@@ -76,22 +57,16 @@ public class LuckPermsUtil {
         return Objects.requireNonNullElse(suffix, "");
     }
 
-    public @NotNull @Unmodifiable Map<String, List<String>> getMeta(@NotNull Player player) {
-        return getCachedMetaData(player).getMeta();
-    }
-
-    public @NotNull LuckPerms getLuckPerms() {
+    @Override
+    public @NotNull LuckPerms luckPerms() {
         return luckPerms;
     }
 
-    /**
-     * May return null if it couldn't find a {@link User} from the player's UUID
-     */
-    private @NotNull CachedMetaData getCachedMetaData(@NotNull Player player) {
-        User user = luckPerms.getUserManager().getUser(player.getUniqueId());
+    public @NotNull CachedMetaData getCachedMetaData(@NotNull Player player) {
+        User user = userManager.getUser(player.getUniqueId());
         if (user != null)
             return user.getCachedData().getMetaData();
         else
-            return luckPerms.getPlayerAdapter(Player.class).getMetaData(player);
+            return playerAdapter.getMetaData(player);
     }
 }

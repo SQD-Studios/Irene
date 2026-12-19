@@ -3,24 +3,31 @@ package net.chamosmp.irene.channels;
 import com.sqdstudios.irene.api.channel.ChannelService;
 import com.sqdstudios.irene.api.channel.ChatChannel;
 import net.chamosmp.irene.IrenePlugin;
+import net.chamosmp.irene.channels.generic.CustomChatChannel;
 import net.chamosmp.irene.channels.generic.GenericChatChannel;
 import net.chamosmp.irene.channels.generic.LocalChatChannel;
 import net.chamosmp.sqdlib.paper.util.ConfigUtil;
-import net.kyori.adventure.text.Component;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.*;
+import java.util.Collection;
+import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class ChannelManager implements ChannelService {
 
-    private final HashMap<Class<? extends ChatChannel>, Collection<ChatChannel>> channels = new HashMap<>();
+    private final ConcurrentHashMap<Class<? extends ChatChannel>, Collection<ChatChannel>> channels = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, ChatChannel> channelNames = new ConcurrentHashMap<>();
 
-    private final HashMap<UUID, ChatChannel> players = new HashMap<>();
+    private final ConcurrentHashMap<UUID, ChatChannel> players = new ConcurrentHashMap<>();
 
     private final IrenePlugin plugin;
+
+    private String defaultChannelName;
 
     public final boolean isEnabled;
 
@@ -29,77 +36,37 @@ public class ChannelManager implements ChannelService {
     public ChannelManager(IrenePlugin plugin) {
         this.plugin = plugin;
 
-        this.config = ConfigUtil.loadOrAdapt(plugin, "channels.yml");
+        this.config = ConfigUtil.loadOrAdapt(plugin, "channels.yml", List.of("custom-channels."));
         this.isEnabled = config.getBoolean("enabled");
+        this.defaultChannelName = config.getString("default-channel", "global");
 
         if (isEnabled) {
-            registerChannelUnsafe(new LocalChatChannel(config));
-        }
+            if (config.isConfigurationSection("local")) {
+                registerChannelUnsafe(new LocalChatChannel(config));
+            }
 
-        ConfigurationSection customChannels = config.getConfigurationSection("custom-channels");
-        if (customChannels != null) {
-            customChannels.getKeys(false).forEach(key -> {
-                GenericChatChannel genericChatChannel = new GenericChatChannel() {
-                    @Override
-                    public void reload(ConfigurationSection section) {
-
-                    }
-
-                    @Override
-                    public String permission() {
-                        return customChannels.getString(key + ".permission", "");
-                    }
-
-                    @Override
-                    public @NonNull String name() {
-                        return customChannels.getString(key + ".name", "");
-                    }
-
-                    @Override
-                    public boolean isSeparateCommand() {
-                        return customChannels.getBoolean(key + ".is-separate-command");
-                    }
-
-                    @Override
-                    public @NonNull String setCommand() {
-                        return customChannels.getString(key + ".set-command", "");
-                    }
-
-                    @Override
-                    public @Nullable Component trulySetDisplayName() {
-                        return customChannels.getRichMessage(key + ".display-name");
-                    }
-
-                    @Override
-                    public boolean isEnabled() {
-                        return customChannels.getBoolean(key + ".enabled");
-                    }
-                };
-                Collection<ChatChannel> classChannels = channels.get(genericChatChannel.getClass());
-                if (classChannels == null) {
-                    channels.put(genericChatChannel.getClass(), new ArrayList<>(List.of(genericChatChannel)));
-                } else {
-                    classChannels.add(genericChatChannel);
-                    channels.put(genericChatChannel.getClass(), classChannels);
-                }
-            });
+            ConfigurationSection customChannels = config.getConfigurationSection("custom-channels");
+            if (customChannels != null) {
+                customChannels.getKeys(false).forEach(key ->
+                        registerChannelUnsafe(new CustomChatChannel(key, config))
+                );
+            }
         }
     }
 
-    public @Nullable ChatChannel fromName(String string) {
-        for (Collection<ChatChannel> collection : channels.values()) {
-            for (ChatChannel c : collection) {
-                if (c.name().equalsIgnoreCase(string)) {
-                    return c;
-                }
-            }
-        }
-        return null;
+    @Override
+    public @Nullable ChatChannel fromName(String name) {
+        return channelNames.get(name);
+    }
+
+    public @Nullable ChatChannel getDefaultChannel() {
+        ChatChannel channel = fromName(defaultChannelName);
+        return channel != null && channel.isEnabled() ? channel : null;
     }
 
     @Override
     public boolean isInChatChannel(@NonNull Player player) {
-        return players.containsKey(player.getUniqueId());
+        return getChannel(player) != null;
     }
 
     @Override
@@ -110,7 +77,7 @@ public class ChannelManager implements ChannelService {
 
     @Override
     public @Nullable ChatChannel getChannel(@NonNull Player player) {
-        return players.get(player.getUniqueId());
+        return players.getOrDefault(player.getUniqueId(), getDefaultChannel());
     }
 
     @Override
@@ -124,7 +91,7 @@ public class ChannelManager implements ChannelService {
     }
 
     @Override
-    public @NonNull HashMap<Class<? extends ChatChannel>, Collection<ChatChannel>> channels() {
+    public @NonNull ConcurrentHashMap<Class<? extends ChatChannel>, Collection<ChatChannel>> channels() {
         return channels;
     }
 
@@ -141,13 +108,8 @@ public class ChannelManager implements ChannelService {
     }
 
     @Override
-    public void unregisterChannel(@NonNull Class<? extends ChatChannel> channel) {
-        channels.remove(channel);
-    }
-
-    @Override
     public boolean isChannelRegistered(@NonNull ChatChannel channel) {
-        return channels.containsValue(List.of(channel));
+        return isChannelRegistered(channel.getClass());
     }
 
     @Override
@@ -156,21 +118,36 @@ public class ChannelManager implements ChannelService {
     }
 
     public void reloadConfig() {
-        this.config = ConfigUtil.loadOrAdapt(plugin, "channels.yml");
-        channels.values().forEach(channel -> {
-            if (channel instanceof GenericChatChannel e) {
-                e.reload(config);
-            }
-        });
+        this.config = ConfigUtil.loadDataFile(plugin, "channels.yml");
+        channels.values().forEach(channelCollection ->
+                channelCollection.forEach(channel -> {
+                    if (channel instanceof GenericChatChannel genericChannel) {
+                        genericChannel.reload(config);
+                    }
+                })
+        );
+        this.defaultChannelName = config.getString("default-channel", "global");
+        players.values().removeIf(channel -> !isChannelRegistered(channel) || !channel.isEnabled());
     }
 
     @Override
     public void registerChannelUnsafe(@NonNull ChatChannel channel) {
-        channels.put(channel.getClass(), List.of(channel));
+        Collection<ChatChannel> classChannels = channels.computeIfAbsent(channel.getClass(), _ -> new CopyOnWriteArrayList<>());
+        if (!classChannels.contains(channel)) {
+            classChannels.add(channel);
+        }
+        channelNames.put(channel.name(), channel);
     }
 
     @Override
     public void unregisterChannelUnsafe(@NonNull ChatChannel channel) {
-        channels.remove(channel.getClass());
+        Collection<ChatChannel> classChannels = channels.get(channel.getClass());
+        if (classChannels == null) return;
+        classChannels.remove(channel);
+        if (classChannels.isEmpty()) {
+            channels.remove(channel.getClass());
+            channelNames.remove(channel.name());
+        }
+        players.values().removeIf(c -> c.equals(channel));
     }
 }

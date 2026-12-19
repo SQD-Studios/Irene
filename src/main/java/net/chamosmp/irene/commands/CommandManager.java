@@ -1,31 +1,43 @@
 package net.chamosmp.irene.commands;
 
+import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.util.ModerationUtil;
+import net.chamosmp.sqdlib.lang.value.DoubleValue;
 import net.chamosmp.sqdlib.lang.value.DoubleValueList;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.Plugin;
+import org.jspecify.annotations.Nullable;
 
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 public class CommandManager {
 
     private final Plugin plugin;
 
-    // TODO Implement moderation on DMs
     private final ModerationUtil moderationUtil;
+
+    private @Nullable MessageMessaging messageMessaging;
 
     public DoubleValueList<Player, Player> messageMap = DoubleValueList.of();
 
     public final NamespacedKey ignoredKey;
 
-    public final List<Audience> spies = new ArrayList<>();
+    public final List<Audience> spies = new CopyOnWriteArrayList<>();
+
+    private final Map<UUID, Set<UUID>> ignoredCache = new ConcurrentHashMap<>();
+
+    private final Map<UUID, ConversationTarget> conversations = new ConcurrentHashMap<>();
+
+    public record ConversationTarget(UUID uuid, @Nullable String name) {
+    }
 
     public CommandManager(Plugin plugin, ModerationUtil moderationUtil) {
         this.plugin = plugin;
@@ -33,43 +45,119 @@ public class CommandManager {
         this.ignoredKey = new NamespacedKey(plugin, "ignoredPlayers");
     }
 
-    public void addIgnoredPlayer(Player player, OfflinePlayer toIgnore) {
-        if (player.getPersistentDataContainer().has(ignoredKey)) {
-            List<String> old = player.getPersistentDataContainer().get(ignoredKey, PersistentDataType.LIST.strings());
-            if (old != null) {
-                old.add(toIgnore.getUniqueId().toString());
-                player.getPersistentDataContainer().set(ignoredKey, PersistentDataType.LIST.strings(), old);
-            }
-        } else {
-            player.getPersistentDataContainer().set(ignoredKey, PersistentDataType.LIST.strings(), new ArrayList<>(List.of(toIgnore.getUniqueId().toString())));
+    public void setMessageMessaging(@Nullable MessageMessaging messageMessaging) {
+        this.messageMessaging = messageMessaging;
+    }
+
+    public @Nullable ConversationTarget getConversationTarget(Player player) {
+        return conversations.get(player.getUniqueId());
+    }
+
+    public void setRemoteReplyTarget(Player recipient, UUID senderUuid, @Nullable String senderName) {
+        if (recipient == null || senderUuid == null) return;
+        String name = senderName;
+        if (name == null || name.isEmpty()) {
+            OfflinePlayer sender = findNetworkPlayer(senderUuid, null);
+            if (sender != null) name = sender.getName();
         }
+        conversations.put(recipient.getUniqueId(), new ConversationTarget(senderUuid, name));
+    }
+
+    public @Nullable OfflinePlayer findNetworkPlayer(@Nullable String name) {
+        MessageMessaging messaging = this.messageMessaging;
+        if (messaging == null || name == null || name.isEmpty()) {
+            return null;
+        }
+        for (OfflinePlayer player : messaging.getPlayersOnNetwork()) {
+            if (player == null) continue;
+            String playerName = player.getName();
+            if (playerName != null && playerName.equalsIgnoreCase(name)) {
+                return player;
+            }
+        }
+        return null;
+    }
+
+    public @Nullable OfflinePlayer findNetworkPlayer(UUID uuid, @Nullable String name) {
+        MessageMessaging messaging = this.messageMessaging;
+        if (messaging == null || uuid == null) {
+            return name != null && !name.isEmpty() ? findNetworkPlayer(name) : null;
+        }
+        for (OfflinePlayer player : messaging.getPlayersOnNetwork()) {
+            if (player != null && uuid.equals(player.getUniqueId())) {
+                return player;
+            }
+        }
+        return name != null && !name.isEmpty() ? findNetworkPlayer(name) : null;
+    }
+
+    /**
+     * Warms the cache on join.
+     */
+    public void loadIgnored(Player player) {
+        ignoredCache.put(player.getUniqueId(), readIgnored(player));
+    }
+
+    public void unloadIgnored(UUID uuid) {
+        ignoredCache.remove(uuid);
+        conversations.remove(uuid);
+    }
+
+    public Set<UUID> getIgnoredUuids(Player player) {
+        Set<UUID> cached = ignoredCache.get(player.getUniqueId());
+        if (cached != null) {
+            return cached;
+        }
+        Set<UUID> loaded = readIgnored(player);
+        ignoredCache.put(player.getUniqueId(), loaded);
+        return loaded;
+    }
+
+    public void addIgnoredPlayer(Player player, OfflinePlayer toIgnore) {
+        Set<UUID> ignored = new HashSet<>(getIgnoredUuids(player));
+        if (!ignored.add(toIgnore.getUniqueId())) {
+            return;
+        }
+        writeIgnored(player, ignored);
     }
 
     public void removeIgnoredPlayer(Player player, OfflinePlayer toRemove) {
-        if (player.getPersistentDataContainer().has(ignoredKey)) {
-            List<String> old = player.getPersistentDataContainer().get(ignoredKey, PersistentDataType.LIST.strings());
-            if (old != null) {
-                old.remove(toRemove.getUniqueId().toString());
-                player.getPersistentDataContainer().set(ignoredKey, PersistentDataType.LIST.strings(), old);
-            }
+        Set<UUID> ignored = new HashSet<>(getIgnoredUuids(player));
+        if (!ignored.remove(toRemove.getUniqueId())) {
+            return;
         }
+        writeIgnored(player, ignored);
     }
 
-    public List<OfflinePlayer> getIgnoredPlayers(OfflinePlayer player) {
+    private Set<UUID> readIgnored(OfflinePlayer player) {
         List<String> list = player.getPersistentDataContainer().get(ignoredKey, PersistentDataType.LIST.strings());
-        if (list == null) {
-            return Collections.emptyList();
+        if (list == null || list.isEmpty()) {
+            return Set.of();
         }
-        return list.stream()
-                .map(stringUuid -> Bukkit.getOfflinePlayer(UUID.fromString(stringUuid)))
-                .filter(i -> !(i.getLastLogin() == 0))
-                .toList();
+        Set<UUID> ignored = new HashSet<>(list.size());
+        for (String stringUuid : list) {
+            try {
+                ignored.add(UUID.fromString(stringUuid));
+            } catch (IllegalArgumentException _) {
+            }
+        }
+        return Collections.unmodifiableSet(ignored);
+    }
+
+    private void writeIgnored(Player player, Set<UUID> ignored) {
+        List<String> list = ignored.stream().map(UUID::toString).toList();
+        player.getPersistentDataContainer().set(ignoredKey, PersistentDataType.LIST.strings(), new ArrayList<>(list));
+        ignoredCache.put(player.getUniqueId(), Set.copyOf(ignored));
     }
 
     public void sendMessage(Player receiver, Player sender, String message) {
         if (checkSamePlayer(receiver, sender)) return;
+        if (moderationUtil.moderatePrivateMessage(sender, message).shouldBlockMessage()) return;
+
+        messageMap.add(new DoubleValue<>(receiver, sender));
+
         String format = plugin.getConfig().getString("private-message.format", "<#FF00FF>MSG %sending_player% to %receiving_player%</#FF00FF>| <#FF00FF>%message%");
-        String youString = plugin.getConfig().getString("private-message.you-string");
+        String youString = plugin.getConfig().getString("private-message.you-string", "You");
         Map<String, String> placeholders = new HashMap<>(
                 Map.of("sending_player", sender.getName(), "message", message, "receiving_player", receiver.getName())
         );
@@ -82,15 +170,11 @@ public class CommandManager {
                 placeholders
         ));
 
-        placeholders.remove("sending_player_you");
-        placeholders.remove("receiving_player_you");
-
-
         placeholders.put("sending_player_you", sender.getName());
         placeholders.put("receiving_player_you", youString);
 
-        List<OfflinePlayer> ignoredPlayer = getIgnoredPlayers(sender);
-        if (ignoredPlayer != null && ignoredPlayer.contains(sender)) {
+        boolean ignored = getIgnoredUuids(receiver).contains(sender.getUniqueId());
+        if (!ignored) {
             receiver.sendMessage(ColorUtil.parse(
                     receiver,
                     format,
@@ -98,15 +182,63 @@ public class CommandManager {
             ));
         }
 
-        String ignored = ignoredPlayer != null && ignoredPlayer.contains(sender) ?
-                "(Ignored by" + receiver.getName() + ") " :
-                "";
+        String ignoredLabel = ignored ? "(Ignored by " + receiver.getName() + ") " : "";
 
         sendMessageToSpies(spies, ColorUtil.parse(
                 receiver,
-                "<red><b>ISPY<reset>| " + ignored + format,
+                "<red><b>ISPY<reset>| " + ignoredLabel + format,
                 placeholders
         ));
+
+        conversations.put(sender.getUniqueId(), new ConversationTarget(receiver.getUniqueId(), receiver.getName()));
+        conversations.put(receiver.getUniqueId(), new ConversationTarget(sender.getUniqueId(), sender.getName()));
+    }
+
+    /**
+     * Sends a private message to a player connected to another server through the messaging backend.
+     * The message has already passed moderation on this server before it is published.
+     */
+    public void sendRemoteMessage(OfflinePlayer receiver, Player sender, String message) {
+        if (receiver == null) return;
+        UUID receiverUuid = receiver.getUniqueId();
+        if (receiverUuid.equals(sender.getUniqueId()) && checkSamePlayer(sender, sender)) {
+            return;
+        }
+        if (moderationUtil.moderatePrivateMessage(sender, message).shouldBlockMessage()) return;
+
+        MessageMessaging messaging = this.messageMessaging;
+        if (messaging == null) return;
+
+        String receiverName = receiver.getName() != null ? receiver.getName() : "";
+        String format = plugin.getConfig().getString("private-message.format", "<#FF00FF>MSG %sending_player% to %receiving_player%</#FF00FF>| <#FF00FF>%message%");
+        String youString = plugin.getConfig().getString("private-message.you-string", "You");
+        Map<String, String> placeholders = new HashMap<>(
+                Map.of("sending_player", sender.getName(), "message", message, "receiving_player", receiverName)
+        );
+
+        placeholders.put("sending_player_you", youString);
+        placeholders.put("receiving_player_you", receiverName);
+        sender.sendMessage(ColorUtil.parse(
+                sender,
+                format,
+                placeholders
+        ));
+
+        Map<String, String> receiverPlaceholders = new HashMap<>(placeholders);
+        receiverPlaceholders.put("sending_player_you", sender.getName());
+        receiverPlaceholders.put("receiving_player_you", youString);
+        Component receiverMessage = ColorUtil.parse(null, format, receiverPlaceholders);
+        messaging.sendPrivateMessage(receiverMessage, sender.getUniqueId().toString(), receiverUuid.toString());
+
+        placeholders.put("sending_player_you", sender.getName());
+        placeholders.put("receiving_player_you", youString);
+        sendMessageToSpies(spies, ColorUtil.parse(
+                sender,
+                "<red><b>ISPY<reset>| " + format,
+                placeholders
+        ));
+
+        conversations.put(sender.getUniqueId(), new ConversationTarget(receiverUuid, receiverName));
     }
 
     private void sendMessageToSpies(List<Audience> spies, Component message) {
@@ -115,17 +247,14 @@ public class CommandManager {
         }
     }
 
-    private boolean checkSamePlayer(Player sender, Player receiver) {
+    private boolean checkSamePlayer(Player receiver, Player sender) {
         if (plugin.getConfig().getBoolean("private-message.allow-players-to-self-message")) return false;
-        else {
-            if (sender.equals(receiver)) {
-                sender.sendMessage(ColorUtil.parse(
-                        plugin.getConfig().getString("you-cannot-message-yourself", "<red>You cannot message yourself!")
-                ));
-                return true;
-            } else {
-                return false;
-            }
+        if (sender.equals(receiver)) {
+            sender.sendMessage(ColorUtil.parse(
+                    plugin.getConfig().getString("you-cannot-message-yourself", "<red>You cannot message yourself!")
+            ));
+            return true;
         }
+        return false;
     }
 }

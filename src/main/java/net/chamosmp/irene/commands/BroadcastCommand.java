@@ -11,6 +11,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.util.HashMap;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Command("broadcast")
 public class BroadcastCommand {
@@ -24,7 +25,7 @@ public class BroadcastCommand {
     @Executes
     @Permission("irene.broadcast")
     public void onExecute(@StringArg(StringArgType.GREEDY) String message) {
-        HashMap<String, String> placeholders = new HashMap<>();
+        ConcurrentHashMap<String, String> placeholders = new ConcurrentHashMap<>();
         placeholders.put("message", message);
 
         Component format = ColorUtil.parse(
@@ -33,6 +34,6 @@ public class BroadcastCommand {
                 placeholders
         );
 
-        Bukkit.getServer().sendMessage(format);
+        Bukkit.broadcast(format);
     }
 }

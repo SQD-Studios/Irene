@@ -1,5 +1,6 @@
-/run/
-/build/
 /.idea/
 /.gradle/
-/api/build/
+
+build
+run
+run-folia

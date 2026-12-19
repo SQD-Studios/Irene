@@ -9,6 +9,7 @@ import org.bukkit.event.Listener;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class EssentialsDiscordIntegration implements Listener {
 
@@ -20,7 +21,7 @@ public class EssentialsDiscordIntegration implements Listener {
 
     @EventHandler()
     public void onEvent(DiscordRelayEvent event) {
-        Map<String, String> placeholders = new HashMap<>();
+        Map<String, String> placeholders = new ConcurrentHashMap<>();
         placeholders.put("channel", event.getChannel().getName());
         placeholders.put("sender", event.getMember().getName());
         placeholders.put("message", event.getRawMessage());

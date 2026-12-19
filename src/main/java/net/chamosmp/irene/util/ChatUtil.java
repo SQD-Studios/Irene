@@ -2,145 +2,167 @@ package net.chamosmp.irene.util;
 
 import net.chamosmp.irene.IrenePlugin;
 import net.chamosmp.irene.commands.PingToggleCommand;
-import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.DialogUtil;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextReplacementConfig;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.object.ObjectContents;
 import net.kyori.adventure.text.object.PlayerHeadObjectContents;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
-import org.bukkit.persistence.PersistentDataType;
 import org.jetbrains.annotations.NotNull;
 
-import java.util.ArrayList;
-import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.regex.Pattern;
 
 public class ChatUtil extends DeleteMessageUtil {
 
+    private static final Map<String, Component> EMOJI_CACHE = new ConcurrentHashMap<>();
+    private static final Map<String, Pattern> EMOJI_PATTERNS = new ConcurrentHashMap<>();
+
     private final IrenePlugin plugin;
+
+    private volatile Sound pingSound = Sound.BLOCK_NOTE_BLOCK_BIT;
+    private volatile float pingVolume = 1.0F;
+    private volatile float pingPitch = 1.0F;
+    private volatile TextColor pingColor = NamedTextColor.GOLD;
+    private volatile boolean pingOnlySound = true;
+
+    private volatile String cachedPingCharacter;
+    private volatile Pattern cachedPingPattern;
 
     public ChatUtil(IrenePlugin plugin, DialogUtil dialogUtil) {
         super(plugin, dialogUtil);
         this.plugin = plugin;
+        reload();
+    }
+
+    @Override
+    public void reload() {
+        super.reload();
+
+        FileConfiguration config = plugin.getConfig();
+
+        String stringSound = config.getString("pings.sound.name", "block.note_block.banjo").toLowerCase(Locale.ROOT);
+        Sound sound = Registry.SOUND_EVENT.get(Key.key(stringSound));
+        this.pingSound = sound != null ? sound : Sound.BLOCK_NOTE_BLOCK_BIT;
+        this.pingVolume = (float) config.getDouble("pings.sound.volume", 1.0D);
+        this.pingPitch = (float) config.getDouble("pings.sound.pitch", 1.0D);
+        this.pingColor = config.getRichMessage("pings.color", Component.empty().color(NamedTextColor.GOLD)).color();
+        this.pingOnlySound = config.getBoolean("pings.toggle-ping.only-sound", true);
     }
 
     public @NotNull Component pingCheck(@NotNull Component message, @NotNull String pingChar) {
-        @SuppressWarnings("all") final FileConfiguration config = plugin.getConfig();
-
-        @SuppressWarnings("all") final String stringSound = config.getString("pings.sound.name", "block.note_block.banjo").toLowerCase();
-        @SuppressWarnings("all")
-        Sound sound = Registry.SOUND_EVENT.get(Key.key(stringSound));
-        if (sound == null) {
-            sound = Sound.BLOCK_NOTE_BLOCK_BIT;
-        }
-        float volume = config.getInt("pings.sound.volume", 1);
-        float pitch = config.getInt("pings.sound.pitch", 1);
-
-        final Sound finalSound = sound;
-        String stringMessage = PlainTextComponentSerializer.plainText().serialize(message);
-        if (stringMessage.contains(pingChar)) {
-            List<String> list = new ArrayList<>();
-            for (int i = stringMessage.indexOf(pingChar); stringMessage.indexOf(pingChar, i) != -1; i++) {
-                int second = stringMessage.indexOf(" ", i + 1);
-
-                // We are not certain that this may be a ping, but if you just ping a player (without a space), it will ping.
-                // To be sure it's a player below snippets check if a player exists with that name and is online
-                if (second == -1) {
-                    second = stringMessage.length();
-                    String key = stringMessage.substring(i + 1, second);
-                    message = message.replaceText(builder -> {
-                        builder.matchLiteral(pingChar + key);
-                        builder.replacement(pingWithPlayer(key, pingChar, finalSound, volume, pitch));
-                    });
-                    break;
-                }
-
-                if (i == -1) return message;
-
-                String key = stringMessage.substring(i + 1, second);
-                if (list.contains(key)) {
-                    TextColor color = plugin.getConfig().getRichMessage("pings.color", Component.empty().color(NamedTextColor.GOLD)).color();
-                    message = message.replaceText(builder -> {
-                        builder.matchLiteral(pingChar + key);
-                        builder.replacement(Component.text(pingChar + key).color(color));
-                    });
-                    continue;
-                }
-                message = message.replaceText(builder -> {
-                    builder.matchLiteral(pingChar + key);
-                    builder.replacement(pingWithPlayer(key, pingChar, finalSound, volume, pitch));
-                });
-                list.add(key);
-            }
-            return message;
-        }
-        return message;
+        return message.replaceText(TextReplacementConfig.builder()
+                .match(pingPattern(pingChar))
+                .replacement((result, _) -> pingWithPlayer(result.group(1), pingChar))
+                .build());
     }
 
-    private @NotNull Component pingWithPlayer(@NotNull String key, @NotNull String pingChar, Sound sound, float volume, float pitch) {
+    private Pattern pingPattern(String pingChar) {
+        Pattern pattern = cachedPingPattern;
+        if (pattern != null && pingChar.equals(cachedPingCharacter)) {
+            return pattern;
+        }
+        pattern = Pattern.compile(Pattern.quote(pingChar) + "(\\S+)");
+        cachedPingCharacter = pingChar;
+        cachedPingPattern = pattern;
+        return pattern;
+    }
+
+    private @NotNull Component pingWithPlayer(@NotNull String key, @NotNull String pingChar) {
         Component result = Component.text(pingChar + key);
         Player player = Bukkit.getPlayerExact(key);
-        if (player != null && player.isConnected()) {
-            boolean bypass = false;
-            if (player.getPersistentDataContainer().has(PingToggleCommand.PING_PDC)) {
-                bypass = Boolean.TRUE.equals(player.getPersistentDataContainer().get(PingToggleCommand.PING_PDC, PersistentDataType.BOOLEAN));
+        if (player == null) {
+            for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+                if (onlinePlayer.getName().equalsIgnoreCase(key)) {
+                    player = onlinePlayer;
+                    break;
+                }
             }
-            boolean soundOnly = plugin.getConfig().getBoolean("pings.toggle-ping.only-sound", true);
+        }
+        final Player target = player;
+        if (target != null && target.isConnected()) {
+            boolean pingsEnabled = PingToggleCommand.isPingEnabled(target);
 
-            if (bypass && !soundOnly) {
-                TextColor color = plugin.getConfig().getRichMessage("pings.color", Component.empty().color(NamedTextColor.GOLD)).color();
-                result = result.color(color);
-            } else if (bypass) {
-                player.getScheduler().run(plugin, _ -> {
-                    player.stopSound(sound);
-                    player.playSound(player, sound, volume, pitch);
+            // An enabled ping always gets both the visual highlight and the sound. If the player
+            // opted out, `only-sound` keeps the highlight but suppresses the sound.
+            if (pingsEnabled || pingOnlySound) {
+                result = result.color(pingColor);
+            }
+
+            if (pingsEnabled) {
+                Sound sound = pingSound;
+                float volume = pingVolume;
+                float pitch = pingPitch;
+                target.getScheduler().run(plugin, _ -> {
+                    target.stopSound(sound);
+                    target.playSound(target, sound, volume, pitch);
                 }, null);
             }
         }
         return result;
     }
 
-    public static @NotNull Component emojiPlaceholder(@NotNull Component message, @NotNull String emojiCharacter, boolean playerHeads, boolean items) {
-        String rawText = ColorUtil.deParse(message);
-        if (rawText.contains(emojiCharacter)) {
-            for (int i = rawText.indexOf(emojiCharacter); rawText.indexOf(emojiCharacter, i) != -1; i++) {
-                int second = rawText.indexOf(emojiCharacter, i + 1);
-                if (i == -1 || second == -1) return message;
-
-                String key = rawText.substring(i + 1, second);
-                message = message.replaceText(b -> {
-                    b.matchLiteral(emojiCharacter + key + emojiCharacter);
-                    b.replacement(keyEmojiPlaceholder(key, emojiCharacter, playerHeads, items));
-                });
-            }
-            return message;
-        }
-        return message;
+    /**
+     * @param items       whether material emojis (e.g. {@code :ender_pearl:}) are enabled
+     * @param playerHeads whether player head emojis are enabled
+     */
+    public static @NotNull Component emojiPlaceholder(@NotNull Component message, @NotNull String emojiCharacter,
+                                                      boolean items, boolean playerHeads) {
+        return message.replaceText(TextReplacementConfig.builder()
+                .match(EMOJI_PATTERNS.computeIfAbsent(emojiCharacter,
+                        character -> Pattern.compile(Pattern.quote(character) + "(\\S+?)" + Pattern.quote(character))))
+                .replacement((result, _) -> keyEmojiPlaceholder(result.group(1), emojiCharacter, items, playerHeads))
+                .build());
     }
 
-    private static @NotNull Component keyEmojiPlaceholder(@NotNull String key, @NotNull String emojiChar, boolean playerHeads, boolean items) {
+    private static @NotNull Component keyEmojiPlaceholder(@NotNull String key, @NotNull String emojiChar,
+                                                          boolean items, boolean playerHeads) {
+        String cacheKey = (items ? "i" : "-") + (playerHeads ? "p" : "-") + ":" + emojiChar + ":" + key;
+        Component cached = EMOJI_CACHE.get(cacheKey);
+        if (cached != null) {
+            return cached;
+        }
+
         Component result = Component.text(emojiChar + key + emojiChar);
 
         Material material = null;
-        if (!key.toLowerCase().startsWith("legacy_")) {
-            material = Material.getMaterial(key.toUpperCase());
+        if (!key.toLowerCase(Locale.ROOT).startsWith("legacy_")) {
+            material = Material.getMaterial(key.toUpperCase(Locale.ROOT));
         }
         if (material != null && items) {
-            result = Component.empty().color(NamedTextColor.WHITE).append(Component.object(ObjectContents.sprite(material.key())));
+            // noinspection all
+            Key materialKey = material.key();
+            if (material.isBlock()) {
+                Key atlas = Key.key("minecraft", "blocks");
+                // noinspection all
+                Key sprite = Key.key(materialKey.namespace(), "block/" + materialKey.value());
+                result = Component.object(ObjectContents.sprite(atlas, sprite)).color(NamedTextColor.WHITE);
+            } else if (material.isItem()) {
+                Key atlas = Key.key("minecraft", "items");
+                // noinspection all
+                Key sprite = Key.key(materialKey.namespace(), "item/" + materialKey.value());
+                result = Component.object(ObjectContents.sprite(atlas, sprite)).color(NamedTextColor.WHITE);
+            }
         } else {
             if (playerHeads && PlayerHeadObjectContents.isValidName(key)) {
-                result = Component.empty().color(NamedTextColor.WHITE).append(Component.object(ObjectContents.playerHead(key)));
+                result = Component.object(ObjectContents.playerHead(key)).color(NamedTextColor.WHITE);
             }
         }
 
+        if (EMOJI_CACHE.size() > 1024) {
+            EMOJI_CACHE.clear();
+        }
+        EMOJI_CACHE.put(cacheKey, result);
         return result;
     }
 }

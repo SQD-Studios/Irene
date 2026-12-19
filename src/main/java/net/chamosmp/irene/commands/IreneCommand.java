@@ -9,8 +9,9 @@ import net.chamosmp.irene.listeners.ChatMessageListener;
 import net.chamosmp.irene.messaging.MessageMessaging;
 import net.chamosmp.irene.renderer.PreviewRenderer;
 import net.chamosmp.irene.util.*;
-import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.strokkur.commands.Command;
 import net.strokkur.commands.Executes;
 import net.strokkur.commands.permission.Permission;
@@ -50,7 +51,9 @@ public class IreneCommand {
         plugin.reloadConfig();
         AsyncChatEvent.getHandlerList().unregister(plugin);
         new ChatMessageListener(plugin, moderationUtil, messageMessaging, luckPermsUtil, chatUtil, messageStorage, logger, channelManager);
-        commandSender.sendMessage(ColorUtil.parse(plugin.getConfig().getString("messages.reloaded", "<green>Irene Reloaded.")));
+        commandSender.sendMessage(
+                Component.text("Irene reloaded").color(NamedTextColor.GREEN)
+        );
     }
 
     @Executes("spy")
@@ -60,10 +63,14 @@ public class IreneCommand {
 
         if (messageStorage.spies.contains(commandSender)) {
             messageStorage.spies.remove(commandSender);
-            commandSender.sendMessage(ColorUtil.parse("<red>You are no longer spying"));
+            commandSender.sendMessage(
+                    Component.text("You are no longer spying").color(NamedTextColor.GREEN)
+            );
         } else {
             messageStorage.spies.add(commandSender);
-            commandSender.sendMessage(ColorUtil.parse("<green>You are now spying"));
+            commandSender.sendMessage(
+                    Component.text("You are now spying").color(NamedTextColor.GREEN)
+            );
         }
     }
 
@@ -73,9 +80,22 @@ public class IreneCommand {
         CommandSender commandSender = commandStack.getSender();
 
         DeleteMessageUtil.deleteAllChat();
-        commandSender.sendMessage(ColorUtil.parse("<green>The chat has been cleared"));
+        commandSender.sendMessage(
+                Component.text("The chat has been cleared").color(NamedTextColor.GREEN)
+        );
     }
 
+    @Executes("regex")
+    @Permission("irene.admin.regex")
+    public void regex(CommandSourceStack commandStack, String input) {
+        commandStack.getSender().sendMessage(
+                Component.text("The generated regex: ").color(NamedTextColor.WHITE).append(
+                        Component.text("[Copy]").color(NamedTextColor.YELLOW).clickEvent(
+                                ClickEvent.copyToClipboard(RegexGenerator.create(input))
+                        )
+                )
+        );
+    }
 
     @Executes("preview")
     @Permission("irene.admin.preview")
@@ -90,7 +110,7 @@ public class IreneCommand {
         }
 
         commandSender.sendMessage(
-                ColorUtil.parse("<red>Irene Preview| ").append(
+                Component.text("Irene Preview| ").color(NamedTextColor.RED).append(
                         new PreviewRenderer(plugin, luckPermsUtil, chatUtil, moderationUtil).preview(p, Component.text(message), group)
                 )
         );

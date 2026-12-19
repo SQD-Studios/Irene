@@ -7,35 +7,24 @@ import com.rabbitmq.client.DeliverCallback;
 import net.chamosmp.irene.IrenePlugin;
 import net.chamosmp.irene.commands.CommandManager;
 import net.chamosmp.irene.util.ChatLoggerUtil;
-import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.LoggerUtil;
 import net.chamosmp.sqdlib.util.LogType;
 import net.kyori.adventure.text.Component;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.FileConfiguration;
-import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
 
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 
-public class RabbitMessage implements MessageMessaging {
-
-    private final IrenePlugin plugin;
-    private final ChatLoggerUtil logger;
-    private final CommandManager commandManager;
+public class RabbitMessage extends AbstractMessageMessaging {
 
     private Connection connection;
     private Channel channel;
 
     public RabbitMessage(IrenePlugin plugin, ChatLoggerUtil logger, CommandManager commandManager) {
-        this.plugin = plugin;
-        this.logger = logger;
-        this.commandManager = commandManager;
-
+        super(plugin, logger, commandManager);
         connect();
     }
 
@@ -43,7 +32,6 @@ public class RabbitMessage implements MessageMessaging {
     public void connect() {
         try {
             ConnectionFactory factory = getConnectionFactory();
-
 
             connection = factory.newConnection();
             channel = connection.createChannel();
@@ -64,7 +52,6 @@ public class RabbitMessage implements MessageMessaging {
         String password = config.getString("messaging.password");
         String user = config.getString("messaging.rabbitmq-user");
 
-
         ConnectionFactory factory = new ConnectionFactory();
         factory.setHost(host);
         factory.setUsername(user);
@@ -74,36 +61,18 @@ public class RabbitMessage implements MessageMessaging {
     }
 
     @Override
-    public @NonNull Future<?> sendPrivateMessage(@NotNull Component message, @NonNull String sender, @NonNull String recipient) {
-        return CompletableFuture.runAsync(() -> {
-
-        });
-    }
-
-    @Override
-    public @NonNull Future<?> updateAddPlayer(@NonNull String uuid) {
-        return CompletableFuture.runAsync(() -> {
-        });
-    }
-
-    @Override
-    public @NonNull Future<?> updateRemovePlayer(@NonNull String uuid) {
-        return CompletableFuture.runAsync(() -> {
-        });
-    }
-
-    @Override
-    public @NonNull List<OfflinePlayer> getPlayersOnNetwork() {
-        return List.of();
-    }
-
-    @Override
     public @NonNull Future<?> sendMessage(@NonNull Component message, @NonNull UUID senderUuid) {
+        return publish(MessageMessaging.chatPayload(message, senderUuid, null));
+    }
+
+    @Override
+    protected @NonNull Future<?> publish(@NonNull String payload) {
         return CompletableFuture.runAsync(() -> {
             try {
-                String stringMessage = ColorUtil.deParse(message) + MessageMessaging.temporaryServerUuid + senderUuid;
-                byte[] messageBytes = stringMessage.getBytes(StandardCharsets.UTF_8);
-
+                if (channel == null) {
+                    return;
+                }
+                byte[] messageBytes = payload.getBytes(StandardCharsets.UTF_8);
                 channel.basicPublish(MESSAGE_CHANNEL_NAME, "", null, messageBytes);
             } catch (Exception e) {
                 e.printStackTrace();
@@ -119,9 +88,7 @@ public class RabbitMessage implements MessageMessaging {
 
             DeliverCallback deliverCallback = (_, delivery) -> {
                 String stringMessage = new String(delivery.getBody(), StandardCharsets.UTF_8);
-                if (MessageMessaging.isNotSameUuidAsMessage(stringMessage)) {
-                    sendMessageToServer(logger, stringMessage, commandManager);
-                }
+                handleIncoming(stringMessage);
             };
             channel.basicConsume(queueName, true, deliverCallback, _ -> {
             });
@@ -133,7 +100,9 @@ public class RabbitMessage implements MessageMessaging {
     @Override
     public void closeConnection() {
         try {
-            connection.close();
+            if (connection != null) {
+                connection.close();
+            }
             LoggerUtil.log(LogType.INFO, "Closed connection to RabbitMQ");
         } catch (Exception e) {
             e.printStackTrace();

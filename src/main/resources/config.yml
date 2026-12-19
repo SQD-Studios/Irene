@@ -90,6 +90,9 @@ pings:
 messaging:
   enabled: false
 
+  # Set to false to keep chat channel messages on the server where they were sent.
+  cross-server-channels: true
+
   database: REDIS # Available types: REDIS, NATS, RABBITMQ
 
   host: "localhost"
@@ -147,6 +150,3 @@ disable-chat-reporting: false
 
 # Logs the chat messages sent in "(timestamp epoch).log" and zips them on close
 logging: true
-
-messages:
-  reloaded: "<green>Irene Reloaded."

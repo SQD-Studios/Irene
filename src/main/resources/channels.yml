@@ -1,6 +1,7 @@
-enabled: false
+enabled: true
 
 root-command: "channel"
+default-channel: "global"
 
 local:
   # Is the channel enabled?
@@ -18,18 +19,31 @@ local:
   # The display name, with MiniMessage
   display-name: "Local"
 
+  # The message sent when a player enters this channel
+  enter-message: "<green>You are now talking in <white>Local</white> chat."
+
   # How near should the players be to be considered "local"
-  block-radius: ""
+  block-radius: 10
 
   # The permission the player needs
   permission: "" # If empty, it skips it
 
 custom-channels:
+  global:
+    enabled: true
+    is-separate-command: false
+    set-command: "global"
+    name: "Global"
+    display-name: "Global"
+    enter-message: "<green>You are now talking in <white>Global</white> chat."
+    permission: ""
+
   trade:
     enabled: true
     is-separate-command: false
     set-command: "trade"
     name: "Trade"
     display-name: "Trade"
+    enter-message: "<green>You are now talking in <white>Trade</white> chat."
 
     permission: ""

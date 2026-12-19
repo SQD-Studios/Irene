@@ -7,23 +7,28 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.plugin.Plugin;
 
 import java.io.IOException;
-import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
-import java.util.concurrent.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
 public class ChatLoggerUtil {
 
+    private static final PlainTextComponentSerializer PLAIN_TEXT_COMPONENT_SERIALIZER = PlainTextComponentSerializer.plainText();
+
     private static final ExecutorService IO_EXECUTOR =
             Executors.newVirtualThreadPerTaskExecutor();
 
     private final ExecutorService writer = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, "log-writer");
+        Thread t = new Thread(r, getClass().toString());
         t.setDaemon(true);
         return t;
     });
@@ -32,7 +37,7 @@ public class ChatLoggerUtil {
 
     private volatile Path file;
 
-    private boolean isEnabled;
+    private volatile boolean isEnabled;
 
     public ChatLoggerUtil(Plugin plugin) {
         this.plugin = plugin;
@@ -49,66 +54,81 @@ public class ChatLoggerUtil {
         Path logPath = plugin.getDataFolder().toPath().resolve("logs");
         // noinspection all
         logPath.toFile().mkdirs();
-        zipFailedShutdown(logPath).whenComplete((_, _) -> file = logPath.resolve(Instant.now().toString().replace(':', '-') + ".log"));
+
+        Path newFile = logPath.resolve(Instant.now().toString().replace(':', '-') + ".log");
+        this.file = newFile;
+        zipFailedShutdown(logPath, newFile);
     }
 
-    private CompletableFuture<Void> zipFailedShutdown(Path logPath) {
-        return CompletableFuture.runAsync(() -> {
+    private void zipFailedShutdown(Path logPath, Path currentFile) {
+        CompletableFuture.runAsync(() -> {
             try (Stream<Path> stream = Files.list(logPath)) {
-                stream.forEach(path -> {
+                stream.filter(path -> !path.equals(currentFile)).forEach(path -> {
                     if (path.getFileName().toString().endsWith(".log")) {
                         zip(path);
                     }
                 });
             } catch (IOException e) {
-                // noinspection all
-                e.printStackTrace();
+                LoggerUtil.log(LogType.WARNING, "Failed to list old chat logs: " + e.getMessage());
             }
         }, IO_EXECUTOR);
     }
 
     private void zip(Path path) {
-        CompletableFuture.supplyAsync(() -> {
-            Path zipFile = Path.of(path.toString().replace(".log", ".zip"));
-            try (ZipOutputStream zos = new ZipOutputStream(
-                    Files.newOutputStream(zipFile))) {
+        if (path == null || !Files.exists(path)) {
+            return;
+        }
 
-                zos.putNextEntry(new ZipEntry(path.getFileName().toString()));
-                Files.copy(path, zos);
-                zos.closeEntry();
+        Path zipFile = Path.of(path.toString().replace(".log", ".zip"));
+        try (ZipOutputStream zos = new ZipOutputStream(
+                Files.newOutputStream(zipFile))) {
 
-            } catch (IOException e) {
-                LoggerUtil.log(LogType.INFO, "Failed to zip log file, will do it on next startup");
-                throw new UncheckedIOException(e);
-            }
-            // noinspection all
-            path.toFile().delete();
-            return zipFile;
-        }, IO_EXECUTOR).whenComplete((_, _) -> {
-        });
+            zos.putNextEntry(new ZipEntry(path.getFileName().toString()));
+            Files.copy(path, zos);
+            zos.closeEntry();
+
+        } catch (IOException e) {
+            LoggerUtil.log(LogType.WARNING, "Failed to zip log file, will do it on next startup: " + e.getMessage());
+            return;
+        }
+
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException e) {
+            LoggerUtil.log(LogType.WARNING, "Failed to delete zipped chat log: " + e.getMessage());
+        }
     }
 
     private void append(String format, Component fullMessage) {
+        if (!isEnabled) {
+            return;
+        }
+
+        Path current = file;
+        if (current == null) {
+            return;
+        }
+
         String line = String.format(
                 format,
                 Instant.now(),
-                PlainTextComponentSerializer.plainText().serialize(fullMessage)
+                PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(fullMessage)
         );
 
-        CompletableFuture.runAsync(() -> {
-            try {
-                Files.writeString(
-                        file, line,
-                        StandardOpenOption.CREATE, StandardOpenOption.APPEND
-                );
-            } catch (Exception e) {
-                throw new CompletionException(e);
-            }
-        }, writer).exceptionally(ex -> {
-            // noinspection all
-            ex.printStackTrace();
-            return null;
-        });
+        try {
+            writer.execute(() -> {
+                try {
+                    Files.writeString(
+                            current, line,
+                            StandardOpenOption.CREATE, StandardOpenOption.APPEND
+                    );
+                } catch (Exception e) {
+                    LoggerUtil.log(LogType.WARNING, "Failed to write chat log: " + e.getMessage());
+                }
+            });
+        } catch (RejectedExecutionException ignored) {
+            // The plugin is shutting down.
+        }
     }
 
     public void remote(Component fullMessage) {
@@ -127,6 +147,10 @@ public class ChatLoggerUtil {
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
-        zip(file);
+
+        Path current = file;
+        if (current != null) {
+            zip(current);
+        }
     }
 }

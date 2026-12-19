@@ -7,5 +7,5 @@ import java.lang.annotation.RetentionPolicy;
 
 @Retention(RetentionPolicy.SOURCE)
 @CustomSuggestion
-public @interface NoVanishPlayers {
+public @interface PrivateMessagingPlayers {
 }

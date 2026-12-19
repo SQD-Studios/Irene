@@ -3,6 +3,7 @@ package net.chamosmp.irene.listeners;
 import com.sqdstudios.irene.api.channel.ChatChannel;
 import com.sqdstudios.irene.api.event.IreneChatEvent;
 import com.sqdstudios.irene.api.moderation.ModerationResult;
+import io.papermc.paper.event.player.AsyncChatDecorateEvent;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.ChatEvent;
 import net.chamosmp.irene.IrenePlugin;
@@ -16,8 +17,8 @@ import net.chamosmp.irene.util.LuckPermsUtil;
 import net.chamosmp.irene.util.ModerationUtil;
 import net.chamosmp.sqdlib.paper.util.LoggerUtil;
 import net.chamosmp.sqdlib.util.LogType;
+import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
@@ -29,7 +30,6 @@ import org.bukkit.plugin.RegisteredListener;
 import org.jetbrains.annotations.Nullable;
 
 import java.lang.reflect.Method;
-import java.util.List;
 
 /**
  * Listeners for handling incoming chat messages, replacing the renderer as needed.
@@ -45,7 +45,6 @@ public class ChatMessageListener implements Listener {
     private final ChatLoggerUtil logger;
     private final ChannelManager channelManager;
 
-    @SuppressWarnings("deprecation") // Checks the plugins for debugging purposes
     public ChatMessageListener(IrenePlugin plugin, ModerationUtil moderationUtil, @Nullable MessageMessaging messageMessaging, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil, CommandManager commandManager, ChatLoggerUtil logger, ChannelManager channelManager) {
         this.plugin = plugin;
         this.moderationUtil = moderationUtil;
@@ -57,11 +56,16 @@ public class ChatMessageListener implements Listener {
         this.channelManager = channelManager;
 
         if (plugin.debug) {
-            LoggerUtil.log(LogType.INFO, "Debug mode enabled, printing registered listeners for chat events.");
+            LoggerUtil.log(LogType.INFO, "Debug mode enabled, printing registered listeners for chat events and chat decoration events.");
             printListeners(AsyncChatEvent.class);
+            // noinspection deprecation
             printListeners(ChatEvent.class);
+            // noinspection deprecation
             printListeners(PlayerChatEvent.class);
+            // noinspection deprecation
             printListeners(AsyncPlayerChatEvent.class);
+            // noinspection UnstableApiUsage
+            printListeners(AsyncChatDecorateEvent.class);
         }
 
         // Allow people to change the event priority via config - so they can fix overriding issues themselves (if necessary)
@@ -118,14 +122,16 @@ public class ChatMessageListener implements Listener {
             return;
         }
 
+        ChatChannel channel = channelManager.getChannel(player);
         event.viewers().removeIf(viewer -> {
-            if ((viewer instanceof Player viewerPlayer)) {
-                List<OfflinePlayer> players = commandManager.getIgnoredPlayers(viewerPlayer);
-                return players != null && players.contains(player);
-            }
-            ChatChannel chatChannel = channelManager.getChannel(player);
-            if (chatChannel != null) {
-                return chatChannel.canAudienceSee().test(player, viewer);
+            if (viewer instanceof Player viewerPlayer) {
+                if (commandManager.getIgnoredUuids(viewerPlayer).contains(player.getUniqueId())) {
+                    return true;
+                }
+
+                if (channel != null) {
+                    return !channel.canAudienceSee(player, viewer, channelManager.getChannel(viewerPlayer));
+                }
             }
             return false;
         });
@@ -137,7 +143,7 @@ public class ChatMessageListener implements Listener {
             event.renderer(renderer);
 
         if (messageMessaging != null) {
-            messageMessaging.sendMessage(renderedNoViewer, player.getUniqueId());
+            messageMessaging.sendMessage(renderedNoViewer, player.getUniqueId(), channel != null ? channel.name() : null);
         }
         logger.normal(message);
     }

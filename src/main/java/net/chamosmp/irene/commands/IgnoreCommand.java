@@ -4,11 +4,9 @@ import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.strokkur.commands.Command;
 import net.strokkur.commands.Executes;
 import net.strokkur.commands.paper.Executor;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 
-import java.util.List;
 import java.util.Map;
 
 @Command("ignore")
@@ -24,8 +22,7 @@ public class IgnoreCommand {
 
     @Executes
     public void execute(@Executor Player sender, Player toIgnore) {
-        List<OfflinePlayer> players = commandManager.getIgnoredPlayers(sender);
-        if (players == null || !players.contains(toIgnore)) {
+        if (!commandManager.getIgnoredUuids(sender).contains(toIgnore.getUniqueId())) {
             commandManager.addIgnoredPlayer(sender, toIgnore);
             sender.sendMessage(ColorUtil.parse(sender, plugin.getConfig().getString("ignore.on-ignore", ""), Map.of("toIgnore", toIgnore.getName())));
         } else {

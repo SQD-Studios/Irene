@@ -25,7 +25,7 @@ public class ChatChannelsImpl {
                         return false;
                     })
                     .forEach(
-                            chatChannel -> suggestionsBuilder.suggest(chatChannel.name())
+                            chatChannel -> suggestionsBuilder.suggest(chatChannel.setCommand())
                     );
         });
         return suggestionsBuilder.buildFuture();

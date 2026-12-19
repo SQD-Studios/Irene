@@ -10,6 +10,7 @@ import net.chamosmp.sqdlib.paper.util.ColorUtil;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class DiscordSRVIntegration {
 
@@ -21,7 +22,7 @@ public class DiscordSRVIntegration {
 
     @Subscribe(priority = ListenerPriority.HIGHEST)
     public void onMessageReceived(DiscordGuildMessagePostProcessEvent event) {
-        Map<String, String> placeholders = new HashMap<>();
+        Map<String, String> placeholders = new ConcurrentHashMap<>();
         placeholders.put("channel", event.getChannel().getName());
         placeholders.put("sender", event.getAuthor().getName());
         placeholders.put("message", event.getMessage().getContentRaw());

@@ -2,7 +2,6 @@ package net.chamosmp.irene.commands.message;
 
 import net.chamosmp.irene.IrenePlugin;
 import net.chamosmp.irene.commands.CommandManager;
-import net.chamosmp.sqdlib.lang.value.DoubleValueList;
 import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.kyori.adventure.text.Component;
 import net.strokkur.commands.Command;
@@ -10,6 +9,8 @@ import net.strokkur.commands.Executes;
 import net.strokkur.commands.arguments.StringArg;
 import net.strokkur.commands.arguments.StringArgType;
 import net.strokkur.commands.paper.Executor;
+import org.bukkit.Bukkit;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
 
 import java.util.Map;
@@ -22,7 +23,6 @@ public class RespondCommand {
 
     public RespondCommand(IrenePlugin plugin, CommandManager storage) {
         this.plugin = plugin;
-
         this.storage = storage;
     }
 
@@ -32,25 +32,40 @@ public class RespondCommand {
                 plugin.getConfig().getString("private-message.respond.not-in-conversation", "<red>You are not in a conversation!")
         );
 
-        DoubleValueList<Player, Player> doubleValueList = storage.messageMap;
-
-        if (doubleValueList.contains(player)) {
-            Object receiver = doubleValueList.get(player);
-            if (receiver instanceof Player p) {
-                if (!p.isOnline() || !player.canSee(p)) {
-                    player.sendMessage(ColorUtil.parse(
-                            player,
-                            plugin.getConfig().getString("private-message.player-not-online", "<gray>%player% is not online"),
-                            Map.of("player", player.getName())
-                    ));
-                }
-
-                storage.sendMessage(p, player, message);
-            } else {
-                player.sendMessage(notInAConversation);
-            }
-        } else {
+        CommandManager.ConversationTarget target = storage.getConversationTarget(player);
+        if (target == null) {
             player.sendMessage(notInAConversation);
+            return;
         }
+
+        Player localTarget = Bukkit.getPlayer(target.uuid());
+        if (localTarget != null) {
+            if (!localTarget.isOnline() || !player.canSee(localTarget)) {
+                sendNotOnline(player, localTarget.getName());
+                return;
+            }
+            storage.sendMessage(localTarget, player, message);
+            return;
+        }
+
+        OfflinePlayer remoteTarget = storage.findNetworkPlayer(target.uuid(), target.name());
+        if (remoteTarget != null && !(remoteTarget instanceof Player)) {
+            storage.sendRemoteMessage(remoteTarget, player, message);
+            return;
+        }
+
+        String targetName = target.name();
+        if (targetName == null || targetName.isEmpty()) {
+            targetName = target.uuid().toString();
+        }
+        sendNotOnline(player, targetName);
+    }
+
+    private void sendNotOnline(Player player, String targetName) {
+        player.sendMessage(ColorUtil.parse(
+                player,
+                plugin.getConfig().getString("private-message.player-not-online", "<gray>%player% is not online"),
+                Map.of("player", targetName)
+        ));
     }
 }

@@ -8,6 +8,7 @@ import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.Objects;
 import java.util.function.BiPredicate;
 import java.util.function.Predicate;
 
@@ -42,12 +43,35 @@ public interface ChatChannel {
      *
      * @return A {@link Predicate<DoubleValue<Player, Audience>>} where the {@link Player} is the sender and the {@link Audience} is the viewer
      */
-    @NonNull BiPredicate<Player, Audience> canAudienceSee();
+    @NonNull BiPredicate<@Nullable Player, @NonNull Audience> canAudienceSee();
+
+    /**
+     * For MessageMessaging, where players can be in different servers but in the same channel it should still be able to see the messages
+     *
+     * @param sender          the sender, or {@code null} when checking a remote message
+     * @param audience        the viewer
+     * @param audienceChannel the channel the viewer is currently in, if any
+     * @return {@code true} if the audience can see the message
+     */
+    default boolean canAudienceSee(@Nullable Player sender, @NonNull Audience audience, @Nullable ChatChannel audienceChannel) {
+        if (!(audience instanceof Player)) {
+            return true;
+        }
+        if (!this.equals(audienceChannel)) {
+            return false;
+        }
+        return canAudienceSee().test(sender, audience);
+    }
 
     /**
      * Can a {@link Player} send a message?
      */
     @NonNull Predicate<Player> canPlayerSend();
+
+    /**
+     * The message sent to a player when they enter this channel.
+     */
+    @NonNull Component enterMessage();
 
     /**
      * Is it enabled?
@@ -58,10 +82,6 @@ public interface ChatChannel {
      * Gets the {@link #trulySetDisplayName()} if not null, otherwise gets the {@link #name()}
      */
     default @NonNull Component displayName() {
-        if (trulySetDisplayName() == null) {
-            return Component.text(name());
-        } else {
-            return displayName();
-        }
+        return Objects.requireNonNullElseGet(trulySetDisplayName(), () -> Component.text(name()));
     }
 }

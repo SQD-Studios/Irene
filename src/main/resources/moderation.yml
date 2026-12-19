@@ -30,8 +30,41 @@ moderation:
         duration: 1 # -1 makes it permanent. It's in hours. It only works when the action block above is configured correctly
         reason: ""
 
+  # Moderation applied to private messages (/msg and /r).
+  # Selectable checks: word-filter entries defined above (e.g. links), anti-caps, anti-flood
+  # and limited-length. Spam is intentionally not available for private messages.
+  private-messaging:
+    enabled: true
+    checks:
+      anti-caps: false
+      anti-flood: false
+      limited-length: false
+      word-filter:
+        links: true
+
 
   checks:
+    anti-caps:
+      enabled: true
+      max-capital-letters: 10 # Messages with more capital letters than this will be lowercased or blocked
+      block-message: false # false = lowercase the message, true = block it
+      action:
+        message: "Reason: Please don't use excessive caps" # Allowed placeholders: %a_size% %p_size%
+
+        action: none # Available: mute, kick, ban or anything else to disable it
+        duration: 1 # -1 makes it permanent. It's in hours. It only works when the action block above is configured correctly
+        reason: ""
+    anti-flood:
+      enabled: true
+      max-repeated-characters: 5 # Messages with more consecutive identical characters than this will be blocked
+      action:
+        block-message: true # This will block the message in chat
+
+        message: "Reason: Please don't spam repeated characters" # Allowed placeholders: %a_size% %p_size%
+
+        action: none # Available: mute, kick, ban or anything else to disable it
+        duration: 1 # -1 makes it permanent. It's in hours. It only works when the action block above is configured correctly
+        reason: ""
     limited-length:
       length: -1 # -1 to disable
       action:

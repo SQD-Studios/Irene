@@ -6,35 +6,24 @@ import io.nats.client.Nats;
 import net.chamosmp.irene.IrenePlugin;
 import net.chamosmp.irene.commands.CommandManager;
 import net.chamosmp.irene.util.ChatLoggerUtil;
-import net.chamosmp.sqdlib.paper.util.ColorUtil;
 import net.chamosmp.sqdlib.paper.util.LoggerUtil;
 import net.chamosmp.sqdlib.util.LogType;
 import net.kyori.adventure.text.Component;
-import org.bukkit.OfflinePlayer;
 import org.bukkit.configuration.file.FileConfiguration;
-import org.jetbrains.annotations.NotNull;
 import org.jspecify.annotations.NonNull;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Future;
 
-public class NatsMessage implements MessageMessaging {
-
-    private final IrenePlugin plugin;
-    private final ChatLoggerUtil logger;
-    private final CommandManager commandManager;
+public class NatsMessage extends AbstractMessageMessaging {
 
     private Connection connection;
 
     public NatsMessage(IrenePlugin plugin, ChatLoggerUtil logger, CommandManager commandManager) {
-        this.plugin = plugin;
-        this.logger = logger;
-        this.commandManager = commandManager;
-
+        super(plugin, logger, commandManager);
         connect();
     }
 
@@ -57,44 +46,25 @@ public class NatsMessage implements MessageMessaging {
 
     @Override
     public @NonNull Future<?> sendMessage(@NonNull Component message, @NonNull UUID senderUuid) {
+        return publish(MessageMessaging.chatPayload(message, senderUuid, null));
+    }
+
+    @Override
+    protected @NonNull Future<?> publish(@NonNull String payload) {
         return CompletableFuture.runAsync(() -> {
-            String messageAndUuid = ColorUtil.deParse(message) + MessageMessaging.temporaryServerUuid + senderUuid;
-            byte[] messageInBytes = messageAndUuid.getBytes(StandardCharsets.UTF_8);
+            if (connection == null) {
+                return;
+            }
+            byte[] messageInBytes = payload.getBytes(StandardCharsets.UTF_8);
             connection.publish(MESSAGE_CHANNEL_NAME, messageInBytes);
         });
-    }
-
-    @Override
-    public @NonNull Future<?> sendPrivateMessage(@NotNull Component message, @NonNull String sender, @NonNull String recipient) {
-        return CompletableFuture.runAsync(() -> {
-
-        });
-    }
-
-    @Override
-    public @NonNull Future<?> updateAddPlayer(@NonNull String uuid) {
-        return CompletableFuture.runAsync(() -> {
-        });
-    }
-
-    @Override
-    public @NonNull Future<?> updateRemovePlayer(@NonNull String uuid) {
-        return CompletableFuture.runAsync(() -> {
-        });
-    }
-
-    @Override
-    public @NonNull List<OfflinePlayer> getPlayersOnNetwork() {
-        return List.of();
     }
 
     @Override
     public void onMessage() {
         Dispatcher d = connection.createDispatcher(msg -> {
             String stringMessage = new String(msg.getData(), StandardCharsets.UTF_8);
-            if (MessageMessaging.isNotSameUuidAsMessage(stringMessage)) {
-                sendMessageToServer(logger, stringMessage, commandManager);
-            }
+            handleIncoming(stringMessage);
         });
         d.subscribe(MESSAGE_CHANNEL_NAME);
         LoggerUtil.log(LogType.INFO, "Successfully subscribed to the NATS Channels");
@@ -103,7 +73,9 @@ public class NatsMessage implements MessageMessaging {
     @Override
     public void closeConnection() {
         try {
-            connection.close();
+            if (connection != null) {
+                connection.close();
+            }
             LoggerUtil.log(LogType.INFO, "Closed connection to NATS");
         } catch (InterruptedException e) {
             e.printStackTrace();

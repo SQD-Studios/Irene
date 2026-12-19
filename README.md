@@ -9,6 +9,8 @@ Irene is a chat plugin for Paper servers, with formatting, moderation and more!
 - **Moderation**:
     - Customizable word filter and censoring
     - Spam prevention and message similarity
+    - Anti-caps (lowercase or block messages with excessive capital letters)
+    - Anti-flood protection against repeated characters
     - Configurable message length limits
     - Chat clearing and social spy for administrators
 - **Player Enhancements**:

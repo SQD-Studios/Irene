@@ -5,14 +5,19 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
+import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.UnknownNullability;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
+import java.util.UUID;
+
 /**
  * This event is fired just after moderation is checked, and before the moderation is enforced
+ *
+ * @apiNote This event will be run Asynchronously if it is fired by Irene
  */
 @NullMarked
 public class IreneChatEvent extends Event implements Cancellable {
@@ -20,6 +25,8 @@ public class IreneChatEvent extends Event implements Cancellable {
 
     private final Component fullMessage;
     private final @UnknownNullability Player player;
+
+    private final UUID playerUUID;
 
     private final ModerationResult originalModerationResult;
 
@@ -33,34 +40,48 @@ public class IreneChatEvent extends Event implements Cancellable {
     public boolean shouldAddPrefixToModerationMessage = true;
 
     @ApiStatus.Internal
-    public IreneChatEvent(Component fullMessage, @UnknownNullability Player player, ModerationResult moderationResult) {
+    public IreneChatEvent(Component fullMessage, Player player, ModerationResult moderationResult) {
         super(true);
         this.fullMessage = fullMessage;
         this.player = player;
+        this.playerUUID = player.getUniqueId();
         this.originalModerationResult = moderationResult;
         this.moderationResult = moderationResult;
         this.isRemote = false;
     }
 
     @ApiStatus.Internal
-    protected IreneChatEvent(Component fullMessage, @UnknownNullability Player player, ModerationResult moderationResult, boolean isRemote) {
-        super(false);
+    protected IreneChatEvent(Component fullMessage, @UnknownNullability Player player, UUID playerUUID, ModerationResult moderationResult, boolean isRemote) {
+        super(true);
         this.fullMessage = fullMessage;
         this.player = player;
+        this.playerUUID = playerUUID;
         this.originalModerationResult = moderationResult;
         this.moderationResult = moderationResult;
         this.isRemote = isRemote;
     }
 
     /**
-     * The player may be null because we got no way for now to send the player's identity information over Redis/RabbitMQ/Nats yet
+     * The player may be null because we got no way for now to send the player object information over Redis/RabbitMQ/Nats
      * <p>
      * For this reason we recommend either checking if it is null OR doing {@link #isRemote()}
      *
      * @return The player, if it was not send by a remote server
+     * @apiNote If you only need to identify the player by the {@link UUID}, you can use {@link #getPlayerUUID()}
      */
     public @UnknownNullability Player getPlayer() {
         return player;
+    }
+
+    /**
+     * Get the player's UUID
+     * <p>
+     * This exists because we cannot send the player object over servers, but we can send this minimal piece of information
+     *
+     * @return the uuid
+     */
+    public UUID getPlayerUUID() {
+        return playerUUID;
     }
 
     /**

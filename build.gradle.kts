@@ -87,12 +87,48 @@ tasks {
 
     runServer {
         downloadPlugins {
-            modrinth("lKEzGugV", "2.12.3")
-            modrinth("Vebnzrzj", "v5.5.53-bukkit")
-            modrinth("HYKaKraK", "2.14.0+spigot") // Packetevents
+            modrinth("lKEzGugV", "2.12.3") // PlaceholderAPI
+            modrinth("Vebnzrzj", "v5.5.95-bukkit") // LuckPerms
+            modrinth("HYKaKraK", "2.15.1+spigot") // Packetevents
             //modrinth("UmLGoGij", "1.30.5") // DiscordSRV
         }
         minecraftVersion("26.3")
+        disablePluginRemapping()
+        args("--port", "25565")
+        systemProperty("com.mojang.eula.agree", true)
+        systemProperty("disable.watchdog", false)
+        jvmArgs(
+            "-Xms16384M",
+            "-Xmx16384M",
+            "-XX:+AlwaysPreTouch",
+            "-XX:+DisableExplicitGC",
+            "-XX:+PerfDisableSharedMem",
+            "-XX:+UnlockExperimentalVMOptions",
+            "-XX:+UseG1GC",
+            "-XX:G1HeapRegionSize=8M",
+            "-XX:G1MaxNewSizePercent=40",
+            "-XX:G1MixedGCCountTarget=4",
+            "-XX:G1MixedGCLiveThresholdPercent=90",
+            "-XX:G1NewSizePercent=30",
+            "-XX:G1RSetUpdatingPauseTimePercent=5",
+            "-XX:G1ReservePercent=20",
+            "-XX:InitiatingHeapOccupancyPercent=15",
+            "-XX:MaxTenuringThreshold=1",
+            "-XX:SurvivorRatio=32",
+            "-XX:+UseCompactObjectHeaders",
+            "-Dusing.aikars.flags=https://mcflags.emc.gs",
+            "-Daikars.new.flags=true"
+        )
     }
-    runPaper.folia.registerTask()
+    runPaper.folia.registerTask {
+        downloadPlugins {
+            modrinth("Vebnzrzj", "v5.5.95-bukkit") // LuckPerms
+            modrinth("HYKaKraK", "2.15.1+spigot") // Packetevents
+            modrinth("lKEzGugV", "2.12.3") // PlaceholderAPI
+        }
+        runDirectory(file("run-folia"))
+        args("--port", "25564")
+        systemProperty("com.mojang.eula.agree", true)
+        systemProperty("disable.watchdog", false)
+    }
 }
