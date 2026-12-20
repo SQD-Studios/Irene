@@ -5,6 +5,9 @@ import org.bukkit.Bukkit;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.jetbrains.annotations.UnknownNullability;
 
+/**
+ * The IreneApi instance
+ */
 public interface IreneApi {
     /**
      * Get the api singleton

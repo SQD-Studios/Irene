@@ -22,7 +22,7 @@ public class ChannelCommand {
 
     @Executes
     public void onExecute(@Executor Player sender, @ChatChannels String chatChannel) {
-        ChatChannel channel = manager.fromName(chatChannel);
+        ChatChannel channel = manager.fromSetCommand(chatChannel);
         if (channel == null) return;
         if (!channel.isSeparateCommand()) {
             commandChannelManager.onChatChannel(channel, sender);

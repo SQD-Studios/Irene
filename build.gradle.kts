@@ -1,30 +1,11 @@
 plugins {
-    id("java")
-    id("maven-publish")
+    id("shared")
 
     alias(libs.plugins.shadow)
     alias(libs.plugins.run.paper)
 }
 
-repositories {
-    maven {
-        url = uri("https://repo.papermc.io/repository/maven-public/")
-    }
-    maven {
-        name = "chamosmpRepoReleases"
-        url = uri("https://maven.chamosmp.net/releases")
-    }
-    maven("https://eldonexus.de/repository/maven-public/")
-    maven("https://repo.extendedclip.com/releases/")
-    maven("https://nexus.scarsz.me/content/groups/public/")
-    maven("https://repo.essentialsx.net/releases/")
-    mavenCentral()
-    maven("https://repo.opencollab.dev/main/")
-}
-
 dependencies {
-    compileOnly(libs.paper)
-
     implementation(project(":api")) {
         exclude("net.chamosmp.sqdlib")
     }
@@ -54,9 +35,6 @@ dependencies {
     compileOnly(libs.rabbitmq)
 }
 
-group = "com.sqdstudios.irene"
-version = "OB4-1.0.0"
-description = "Irene, is a chat plugin, which extends to chat moderation, and linking chats between servers"
 java.sourceCompatibility = JavaVersion.VERSION_25
 
 
@@ -69,9 +47,6 @@ tasks {
     }
 
     withType<JavaCompile> {
-        options.encoding = "UTF-8"
-    }
-    withType<Javadoc> {
         options.encoding = "UTF-8"
     }
 

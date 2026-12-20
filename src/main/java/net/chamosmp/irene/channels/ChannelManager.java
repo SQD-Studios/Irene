@@ -22,6 +22,7 @@ public class ChannelManager implements ChannelService {
 
     private final ConcurrentHashMap<Class<? extends ChatChannel>, Collection<ChatChannel>> channels = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, ChatChannel> channelNames = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, String> setCommandToClass = new ConcurrentHashMap<>();
 
     private final ConcurrentHashMap<UUID, ChatChannel> players = new ConcurrentHashMap<>();
 
@@ -53,6 +54,11 @@ public class ChannelManager implements ChannelService {
             }
         }
     }
+
+    public @Nullable ChatChannel fromSetCommand(String name) {
+        return fromName(setCommandToClass.get(name));
+    }
+
 
     @Override
     public @Nullable ChatChannel fromName(String name) {
@@ -136,6 +142,7 @@ public class ChannelManager implements ChannelService {
         if (!classChannels.contains(channel)) {
             classChannels.add(channel);
         }
+        setCommandToClass.put(channel.setCommand(), channel.name());
         channelNames.put(channel.name(), channel);
     }
 
@@ -147,6 +154,7 @@ public class ChannelManager implements ChannelService {
         if (classChannels.isEmpty()) {
             channels.remove(channel.getClass());
             channelNames.remove(channel.name());
+            setCommandToClass.remove(channel.setCommand());
         }
         players.values().removeIf(c -> c.equals(channel));
     }

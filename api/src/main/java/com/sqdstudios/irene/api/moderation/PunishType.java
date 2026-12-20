@@ -9,14 +9,35 @@ import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
 
+/**
+ * An Enum with all punish types that could be used in moderation
+ */
 public enum PunishType {
+    /**
+     * Mutes the player, only on Litebans (for now)
+     */
     MUTE,
+    /**
+     * Bans the player, works on vanilla
+     */
     BAN,
+    /**
+     * Kicks the player, works on vanilla
+     */
     KICK,
+    /**
+     * If it should do nothing
+     */
     NONE;
 
     private final static boolean IS_LITEBANS = Bukkit.getPluginManager().isPluginEnabled("LiteBans");
 
+    /**
+     * Get the punish type from the string
+     *
+     * @param string the string
+     * @return the punish type
+     */
     public static PunishType of(@Nullable String string) {
         if (string == null) return NONE;
         return switch (string.toUpperCase()) {
@@ -27,6 +48,14 @@ public enum PunishType {
         };
     }
 
+    /**
+     * Punishes the player
+     *
+     * @param player the player
+     * @param plugin the plugin
+     * @param reason the reason
+     * @param time   for how much time
+     */
     public void punish(@NonNull Player player, Plugin plugin, String reason, int time) {
         Bukkit.getServer().getGlobalRegionScheduler().run(plugin, _ -> {
             String liteBansTime = "";

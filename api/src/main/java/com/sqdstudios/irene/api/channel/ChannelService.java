@@ -12,11 +12,13 @@ import java.util.Map;
  * The service for managing the channels
  *
  * @see ChatChannel Implement a chat channel
- * @see IreneApi#channelService() Get the {@link ChannelService}
+ * @see IreneApi#channelService() Get the ChannelService
  */
 public interface ChannelService {
 
     /**
+     * The map which contains the class to the collection of chat channels
+     *
      * @return the channels
      */
     @NonNull Map<Class<? extends ChatChannel>, Collection<ChatChannel>> channels();
@@ -46,6 +48,7 @@ public interface ChannelService {
      * Is this channel registered?
      *
      * @param channel the channel. Does {@link #isChannelRegistered(Class)} with the channel's class
+     * @return the value
      */
     boolean isChannelRegistered(@NonNull ChatChannel channel);
 
@@ -53,6 +56,7 @@ public interface ChannelService {
      * Is this channel registered?
      *
      * @param channel the channel.
+     * @return the value
      */
     boolean isChannelRegistered(@NonNull Class<? extends ChatChannel> channel);
 

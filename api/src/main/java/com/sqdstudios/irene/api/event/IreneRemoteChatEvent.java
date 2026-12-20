@@ -7,9 +7,17 @@ import org.jetbrains.annotations.ApiStatus;
 import java.util.UUID;
 
 /**
+ * This event is only fired when a message comes from a remote server
+ *
  * @see IreneChatEvent
  */
 public class IreneRemoteChatEvent extends IreneChatEvent {
+    /**
+     * The constructor
+     * @param fullMessage the message
+     * @param moderationResult the moderation result
+     * @param playerUuid the player's uuid
+     */
     @ApiStatus.Internal
     public IreneRemoteChatEvent(Component fullMessage, ModerationResult moderationResult, UUID playerUuid) {
         super(fullMessage, null, playerUuid, moderationResult, true);

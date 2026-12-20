@@ -5,7 +5,6 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
-import org.bukkit.event.EventHandler;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.UnknownNullability;
@@ -36,9 +35,19 @@ public class IreneChatEvent extends Event implements Cancellable {
 
     private @Nullable Component moderationMessage;
 
+    /**
+     * If it should add the prefix to the custom moderation message
+     */
     @ApiStatus.Internal
     public boolean shouldAddPrefixToModerationMessage = true;
 
+    /**
+     * The default constructor
+     *
+     * @param fullMessage      the message
+     * @param player           the player
+     * @param moderationResult the moderation result
+     */
     @ApiStatus.Internal
     public IreneChatEvent(Component fullMessage, Player player, ModerationResult moderationResult) {
         super(true);
@@ -50,6 +59,15 @@ public class IreneChatEvent extends Event implements Cancellable {
         this.isRemote = false;
     }
 
+    /**
+     * A version of the constructor with more advanced options
+     *
+     * @param fullMessage      the full message
+     * @param player           the player
+     * @param playerUUID       the player's uuid
+     * @param moderationResult the moderation result
+     * @param isRemote         does it come remotely?
+     */
     @ApiStatus.Internal
     protected IreneChatEvent(Component fullMessage, @UnknownNullability Player player, UUID playerUUID, ModerationResult moderationResult, boolean isRemote) {
         super(true);
@@ -115,6 +133,7 @@ public class IreneChatEvent extends Event implements Cancellable {
      *
      * Gets the moderation result. This result won't have been changed by a plugin, and is the result Irene made
      *
+     * @return the moderation result
      * @see #moderationResult(ModerationResult, Component, boolean) Change the moderation result
      * @see #moderationResult() Check the (may have changed) moderation result
      */
@@ -126,6 +145,7 @@ public class IreneChatEvent extends Event implements Cancellable {
      *
      * Gets the moderation result. This result may have been changed by a plugin
      *
+     * @return the moderation result
      * @see #moderationResult(ModerationResult, Component, boolean) Change the moderation result
      * @see #originalModerationResult() Check the original moderation result
      */
@@ -163,6 +183,8 @@ public class IreneChatEvent extends Event implements Cancellable {
     }
 
     /**
+     * The handler list
+     *
      * @return the handler list
      */
     public static HandlerList getHandlerList() {

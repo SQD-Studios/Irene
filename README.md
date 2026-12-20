@@ -1,6 +1,8 @@
 # Irene
 
-Irene is a chat plugin for Paper servers, with formatting, moderation and more!
+Irene is a chat plugin for Paper servers, with formatting, moderation and more, or as I would like to call it,
+if [Carbon Chat](https://modrinth.com/plugin/carbon), [Simple Chat](https://github.com/Savag3life/SimpleChat), [Strings](https://modrinth.com/plugin/strings)
+and [ZelChat](https://builtbybit.com/resources/zelchat-fastest-lightest-chat-plugin.47406/) had a baby
 
 ## Features
 
