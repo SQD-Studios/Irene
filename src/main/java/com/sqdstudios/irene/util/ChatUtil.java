@@ -2,6 +2,7 @@ package com.sqdstudios.irene.util;
 
 import com.sqdstudios.irene.IrenePlugin;
 import com.sqdstudios.irene.commands.PingToggleCommand;
+import com.sqdstudios.sqdlib.paper.config.ConfigReloadable;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.TextReplacementConfig;
@@ -22,7 +23,7 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
-public class ChatUtil extends DeleteMessageUtil {
+public class ChatUtil extends DeleteMessageUtil implements ConfigReloadable {
 
     private static final Map<String, Component> EMOJI_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Pattern> EMOJI_PATTERNS = new ConcurrentHashMap<>();

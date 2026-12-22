@@ -93,7 +93,7 @@ messaging:
   # Set to false to keep chat channel messages on the server where they were sent.
   cross-server-channels: true
 
-  database: REDIS # Available types: REDIS, NATS, RABBITMQ
+  database: REDIS # Available types: REDIS, NATS, RABBITMQ, VELOCITY (VELOCITY requires the Irene Velocity relay plugin)
 
   host: "localhost"
   port: "6379"

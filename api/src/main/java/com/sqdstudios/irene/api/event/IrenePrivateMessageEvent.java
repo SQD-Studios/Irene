@@ -22,8 +22,10 @@ public class IrenePrivateMessageEvent extends AbstractModeratableEvent {
     /**
      * The constructor
      *
-     * @param player    the sender
-     * @param recipient the recipient
+     * @param player           the sender
+     * @param recipient        the recipient
+     * @param message          the message
+     * @param moderationResult the moderation result
      */
     public IrenePrivateMessageEvent(Player player, Player recipient, Component message, ModerationResult moderationResult) {
         super(player, player.getUniqueId(), moderationResult);
@@ -34,7 +36,10 @@ public class IrenePrivateMessageEvent extends AbstractModeratableEvent {
     /**
      * The constructor
      *
-     * @param recipient the recipient
+     * @param playerUuid       the sender uuid
+     * @param recipient        the recipient
+     * @param message          the message
+     * @param moderationResult the moderation result
      */
     public IrenePrivateMessageEvent(UUID playerUuid, Player recipient, Component message, ModerationResult moderationResult) {
         super(null, playerUuid, moderationResult);
@@ -51,6 +56,11 @@ public class IrenePrivateMessageEvent extends AbstractModeratableEvent {
         return HANDLER_LIST;
     }
 
+    /**
+     * Get the recipient of the message
+     *
+     * @return the recipient's player object
+     */
     public Player getRecipient() {
         return recipient;
     }

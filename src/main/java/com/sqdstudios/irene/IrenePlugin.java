@@ -15,6 +15,7 @@ import com.sqdstudios.irene.messaging.MessageMessaging;
 import com.sqdstudios.irene.messaging.NatsMessage;
 import com.sqdstudios.irene.messaging.RabbitMessage;
 import com.sqdstudios.irene.messaging.RedisMessage;
+import com.sqdstudios.irene.messaging.VelocityMessage;
 import com.sqdstudios.irene.model.ChatSettings;
 import com.sqdstudios.irene.model.RepeatedBroadcast;
 import com.sqdstudios.irene.renderer.ChatFormatRegistry;
@@ -23,6 +24,7 @@ import com.sqdstudios.irene.util.ChatUtil;
 import com.sqdstudios.irene.util.LuckPermsUtil;
 import com.sqdstudios.irene.util.ModerationUtil;
 import com.sqdstudios.sqdlib.exceptions.command.CommandRegisterException;
+import com.sqdstudios.sqdlib.paper.SqdPlugin;
 import com.sqdstudios.sqdlib.paper.util.*;
 import com.sqdstudios.sqdlib.util.log.LogType;
 import dev.faststats.ErrorTracker;
@@ -38,16 +40,13 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.ServicePriority;
-import org.bukkit.plugin.java.JavaPlugin;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
 
-public class IrenePlugin extends JavaPlugin implements IreneApi {
-
-    public boolean debug = getConfig().getBoolean("debug", false);
+public class IrenePlugin extends SqdPlugin implements IreneApi {
     private ModerationUtil moderationUtil;
     private @Nullable MessageMessaging messageMessaging = null;
     private LuckPermsUtil luckPermsUtil;
@@ -87,21 +86,29 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
         new DebugLogger(this);
         new LoggerUtil("<red>Irene</red>| ");
 
+        new UpdateUtil(this, "DuQIck1Y", "https://modrinth.com/plugin/irene#download", "<red>Irene</red>| The plugin has a new released version!<br>We recommend updating immediately <u><click:open_url:%url%>here</u></click>")
+                .versionCheck();
+
+        registerConfigReloadable(channelManager);
+
         this.broadcastConfig = ConfigUtil.loadDataFile(this, "broadcast.yml");
         this.broadcastEveryTicks = broadcastConfig.getInt("repeated.every-s", 60) * 20;
 
         this.logger = new ChatLoggerUtil(this);
+        registerConfigReloadable(logger);
 
         this.luckPermsUtil = new LuckPermsUtil(this);
         this.moderationUtil = new ModerationUtil(this);
+        registerConfigReloadable(moderationUtil);
         this.chatUtil = new ChatUtil(this);
+        registerConfigReloadable(chatUtil);
+
         this.commandManager = new CommandManager(this, moderationUtil);
         this.commandChannelManager = new CommandChannelManager(channelManager);
 
-        if (debug) {
-            LoggerUtil.log(LogType.INFO, "Debug mode is enabled.");
-            new DebugListener(this);
-        }
+        DebugLogger.log(LogType.INFO, "Debug mode is enabled.");
+        new DebugListener(this);
+
 
         if (!getDataFolder().exists()) {
             getDataFolder().mkdirs();
@@ -110,6 +117,7 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
 
         this.chatSettings = ChatSettings.load(getConfig());
         this.chatFormats = new ChatFormatRegistry(this);
+        registerConfigReloadable(chatFormats);
         this.chatUtil.reload();
         loadBroadcasts();
 
@@ -172,17 +180,7 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
     @Override
     public void reloadConfig() {
         super.reloadConfig();
-        if (moderationUtil != null)
-            moderationUtil.reloadConfig();
-        if (channelManager != null)
-            channelManager.reloadConfig();
-        if (logger != null)
-            logger.reload();
-        if (chatUtil != null)
-            chatUtil.reload();
         this.chatSettings = ChatSettings.load(getConfig());
-        if (chatFormats != null)
-            chatFormats.reload();
         this.broadcastConfig = ConfigUtil.loadDataFile(this, "broadcast.yml");
         this.broadcastEveryTicks = broadcastConfig.getInt("repeated.every-s", 60) * 20;
         loadBroadcasts();
@@ -270,6 +268,9 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
                 case "RABBITMQ":
                     messageMessaging = new RabbitMessage(this, logger, commandManager);
                     break;
+                case "VELOCITY":
+                    messageMessaging = new VelocityMessage(this, logger, commandManager);
+                    break;
             }
         }
         commandManager.setMessageMessaging(messageMessaging);
@@ -292,7 +293,7 @@ public class IrenePlugin extends JavaPlugin implements IreneApi {
     }
 
     private void scheduleBroadcast() {
-        SchedulerUtil.runDelayed(this, () -> {
+        Bukkit.getGlobalRegionScheduler().runDelayed(this, _ -> {
             scheduleBroadcast();
 
             RepeatedBroadcast message = getRandomBroadcast();

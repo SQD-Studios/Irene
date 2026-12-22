@@ -45,23 +45,12 @@ dependencies {
     compileOnly(libs.rabbitmq)
 }
 
-java.sourceCompatibility = JavaVersion.VERSION_25
-
-
 tasks {
     shadowJar {
         configurations = project.configurations.runtimeClasspath.map { setOf(it) }
 
         relocate("com.sqdstudios.sqdlib", "com.sqdstudios.irene.libs.sqdlib")
         relocate("dev.faststats", "com.sqdstudios.irene.libs.faststats")
-
-        exclude("com/sqdstudios/sqdlib/annotations/**")
-        exclude("com/sqdstudios/sqdlib/enums/**")
-        exclude("com/sqdstudios/sqdlib/lang/util/**")
-        exclude("com/sqdstudios/sqdlib/lang/paper/chamogui/**")
-        exclude("com/sqdstudios/sqdlib/lang/paper/econ/**")
-        exclude("com/sqdstudios/sqdlib/lang/paper/note/**")
-        exclude("com/sqdstudios/sqdlib/lang/paper/plugin/**")
     }
 
     withType<JavaCompile> {

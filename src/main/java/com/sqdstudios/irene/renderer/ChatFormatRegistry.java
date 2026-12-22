@@ -3,6 +3,7 @@ package com.sqdstudios.irene.renderer;
 import com.sqdstudios.irene.IrenePlugin;
 import com.sqdstudios.irene.model.FormatConfig;
 import com.sqdstudios.irene.model.HoverConfig;
+import com.sqdstudios.sqdlib.paper.config.ConfigReloadable;
 import com.sqdstudios.sqdlib.paper.util.ColorUtil;
 import com.sqdstudios.sqdlib.paper.util.LoggerUtil;
 import com.sqdstudios.sqdlib.util.log.LogType;
@@ -22,7 +23,7 @@ import java.util.Map;
  * cached here.
  */
 @NullMarked
-public final class ChatFormatRegistry {
+public final class ChatFormatRegistry implements ConfigReloadable {
 
     private final IrenePlugin plugin;
 

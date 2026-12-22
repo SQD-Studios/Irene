@@ -49,3 +49,8 @@ The finished output is in `./build/libs/Irene-*.jar` (Except if it doesn't build
 2. Add it to your server's `plugins` folder.
 3. Ensure you have LuckPerms
 4. Restart your server.
+
+## About the Velocity version
+
+The Velocity version of the plugin's only job is to send messages over servers! It should not replace Irene all the
+backend's versions, but it should work with them

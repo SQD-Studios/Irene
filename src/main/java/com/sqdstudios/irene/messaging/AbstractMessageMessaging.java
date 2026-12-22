@@ -1,6 +1,8 @@
 package com.sqdstudios.irene.messaging;
 
 import com.sqdstudios.irene.IrenePlugin;
+import com.sqdstudios.irene.api.event.IrenePrivateMessageEvent;
+import com.sqdstudios.irene.api.moderation.ModerationResult;
 import com.sqdstudios.irene.commands.CommandManager;
 import com.sqdstudios.irene.util.ChatLoggerUtil;
 import net.kyori.adventure.text.Component;
@@ -241,15 +243,20 @@ abstract class AbstractMessageMessaging implements MessageMessaging {
         if (senderUuid.equals(EMPTY_UUID)) {
             return;
         }
-        if (commandManager.getIgnoredUuids(recipient).contains(senderUuid)) {
-            return;
-        }
-        String senderName = parts[1];
-        if (senderName.isEmpty()) {
-            senderName = resolveName(senderUuid);
-        }
-        commandManager.setRemoteReplyTarget(recipient, senderUuid, senderName);
-        recipient.sendMessage(MessageMessaging.deserializeMessage(parts[2]));
+        String senderName = parts[1].isEmpty() ? resolveName(senderUuid) : parts[1];
+        Component message = MessageMessaging.deserializeMessage(parts[2]);
+        recipient.getScheduler().run(plugin, _ -> {
+            IrenePrivateMessageEvent privateMessageEvent = new IrenePrivateMessageEvent(
+                    senderUuid, recipient, message, ModerationResult.UNKNOWN
+            );
+            privateMessageEvent.callEvent();
+            if (privateMessageEvent.isCancelled()
+                    || commandManager.getIgnoredUuids(recipient).contains(senderUuid)) {
+                return;
+            }
+            commandManager.setRemoteReplyTarget(recipient, senderUuid, senderName);
+            recipient.sendMessage(message);
+        }, null);
     }
 
     private void addKnownPlayer(@NonNull UUID uuid, @Nullable String name) {

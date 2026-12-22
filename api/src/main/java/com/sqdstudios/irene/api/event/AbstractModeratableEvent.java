@@ -12,22 +12,41 @@ import org.jspecify.annotations.Nullable;
 
 import java.util.UUID;
 
+/**
+ * A class to share methods for events that revolve around moderation
+ */
 @NullMarked
 public abstract class AbstractModeratableEvent extends Event implements Cancellable {
 
+    /**
+     * the sender
+     */
     protected final @Nullable Player sender;
+
+    /**
+     * the sender uuid
+     */
     protected final UUID senderUUID;
 
     private final ModerationResult originalModerationResult;
+
     /**
      * If it should add the prefix to the custom moderation message
      */
     @ApiStatus.Internal
     public boolean shouldAddPrefixToModerationMessage = true;
+
     private ModerationResult moderationResult;
     private @Nullable Component moderationMessage;
     private boolean cancelled;
 
+    /**
+     * the constructor
+     *
+     * @param sender                   the sender
+     * @param senderUUID               the sender uuid
+     * @param originalModerationResult the original moderation result
+     */
     protected AbstractModeratableEvent(@Nullable Player sender, UUID senderUUID, ModerationResult originalModerationResult) {
         this.sender = sender;
         this.senderUUID = senderUUID;
@@ -35,6 +54,14 @@ public abstract class AbstractModeratableEvent extends Event implements Cancella
         this.moderationResult = originalModerationResult;
     }
 
+    /**
+     * the constructor
+     *
+     * @param async                    is it async?
+     * @param sender                   the sender
+     * @param senderUUID               the sender uuid
+     * @param originalModerationResult the original moderation result
+     */
     protected AbstractModeratableEvent(boolean async, @Nullable Player sender, UUID senderUUID, ModerationResult originalModerationResult) {
         super(async);
 
@@ -44,8 +71,18 @@ public abstract class AbstractModeratableEvent extends Event implements Cancella
         this.moderationResult = originalModerationResult;
     }
 
+    /**
+     * Gets the sender player instance, if it exists
+     *
+     * @return the sender
+     */
     public abstract @Nullable Player getSender();
 
+    /**
+     * Get the sender's uuid if the player instance doesn't exist
+     *
+     * @return the sender's uuid
+     */
     public abstract UUID getSenderUUID();
 
     /**
@@ -111,5 +148,10 @@ public abstract class AbstractModeratableEvent extends Event implements Cancella
     @Override
     public abstract HandlerList getHandlers();
 
+    /**
+     * The message
+     *
+     * @return the message
+     */
     public abstract Component message();
 }

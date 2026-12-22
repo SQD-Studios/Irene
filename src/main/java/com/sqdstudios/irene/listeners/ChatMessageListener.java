@@ -12,6 +12,7 @@ import com.sqdstudios.irene.util.ChatLoggerUtil;
 import com.sqdstudios.irene.util.ChatUtil;
 import com.sqdstudios.irene.util.LuckPermsUtil;
 import com.sqdstudios.irene.util.ModerationUtil;
+import com.sqdstudios.sqdlib.paper.util.DebugLogger;
 import com.sqdstudios.sqdlib.paper.util.LoggerUtil;
 import com.sqdstudios.sqdlib.util.log.LogType;
 import io.papermc.paper.event.player.AsyncChatDecorateEvent;
@@ -54,18 +55,16 @@ public class ChatMessageListener implements Listener {
         this.logger = logger;
         this.channelManager = channelManager;
 
-        if (plugin.debug) {
-            LoggerUtil.log(LogType.INFO, "Debug mode enabled, printing registered listeners for chat events and chat decoration events.");
-            printListeners(AsyncChatEvent.class);
-            // noinspection deprecation
-            printListeners(ChatEvent.class);
-            // noinspection deprecation
-            printListeners(PlayerChatEvent.class);
-            // noinspection deprecation
-            printListeners(AsyncPlayerChatEvent.class);
-            // noinspection UnstableApiUsage
-            printListeners(AsyncChatDecorateEvent.class);
-        }
+        DebugLogger.log(LogType.INFO, "Debug mode enabled, printing registered listeners for chat events and chat decoration events.");
+        printListeners(AsyncChatEvent.class);
+        // noinspection deprecation
+        printListeners(ChatEvent.class);
+        // noinspection deprecation
+        printListeners(PlayerChatEvent.class);
+        // noinspection deprecation
+        printListeners(AsyncPlayerChatEvent.class);
+        // noinspection UnstableApiUsage
+        printListeners(AsyncChatDecorateEvent.class);
 
         // Allow people to change the event priority via config - so they can fix overriding issues themselves (if necessary)
         final EventPriority priority = switch (plugin.getConfig().getString("priority", "NORMAL").toUpperCase()) {
@@ -154,7 +153,7 @@ public class ChatMessageListener implements Listener {
             HandlerList handlerList = (HandlerList) getHandlerListMethod.invoke(null);
 
             if (handlerList.getRegisteredListeners().length == 0) {
-                LoggerUtil.log(LogType.INFO, "No listeners registered for event: " + eventClass.getSimpleName());
+                DebugLogger.log(LogType.INFO, "No listeners registered for event: " + eventClass.getSimpleName());
                 return;
             }
 
@@ -163,7 +162,7 @@ public class ChatMessageListener implements Listener {
                 Class<?> listenerClass = listenerInstance.getClass();
                 String pluginName = registered.getPlugin().getName();
                 EventPriority priority = registered.getPriority();
-                LoggerUtil.log(LogType.INFO, "Listener: " + listenerClass.getName() + ", Plugin: " + pluginName + ", Priority: " + priority.name());
+                DebugLogger.log(LogType.INFO, "Listener: " + listenerClass.getName() + ", Plugin: " + pluginName + ", Priority: " + priority.name());
             }
 
         } catch (Exception e) {

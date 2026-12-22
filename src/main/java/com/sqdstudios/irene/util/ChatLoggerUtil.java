@@ -1,5 +1,6 @@
 package com.sqdstudios.irene.util;
 
+import com.sqdstudios.sqdlib.paper.config.ConfigReloadable;
 import com.sqdstudios.sqdlib.paper.util.LoggerUtil;
 import com.sqdstudios.sqdlib.util.log.LogType;
 import net.kyori.adventure.text.Component;
@@ -16,7 +17,7 @@ import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 
-public class ChatLoggerUtil {
+public class ChatLoggerUtil implements ConfigReloadable {
 
     private static final PlainTextComponentSerializer PLAIN_TEXT_COMPONENT_SERIALIZER = PlainTextComponentSerializer.plainText();
 

@@ -1,5 +1,7 @@
 package com.sqdstudios.irene.commands;
 
+import com.sqdstudios.irene.api.event.IrenePrivateMessageEvent;
+import com.sqdstudios.irene.api.moderation.ModerationResult;
 import com.sqdstudios.irene.messaging.MessageMessaging;
 import com.sqdstudios.irene.util.ModerationUtil;
 import com.sqdstudios.sqdlib.lang.value.DoubleValue;
@@ -142,7 +144,26 @@ public class CommandManager {
 
     public void sendMessage(Player receiver, Player sender, String message) {
         if (checkSamePlayer(receiver, sender)) return;
-        if (moderationUtil.moderatePrivateMessage(sender, message).shouldBlockMessage()) return;
+
+        ModerationResult moderationResult = moderationUtil.moderatePrivateMessage(sender, message);
+        IrenePrivateMessageEvent privateMessageEvent = new IrenePrivateMessageEvent(
+                sender, receiver, Component.text(message), moderationResult
+        );
+        privateMessageEvent.callEvent();
+        if (privateMessageEvent.isCancelled()) return;
+        if (!privateMessageEvent.originalModerationResult().shouldBlockMessage()
+                && privateMessageEvent.moderationResult().shouldBlockMessage()) {
+            Component moderationMessage = privateMessageEvent.moderationMessage();
+            if (moderationMessage != null) {
+                if (privateMessageEvent.shouldAddPrefixToModerationMessage) {
+                    moderationMessage = moderationUtil.messagePrefix.append(moderationMessage);
+                }
+                sender.sendMessage(moderationMessage);
+            }
+            return;
+        } else if (privateMessageEvent.originalModerationResult().shouldBlockMessage()) {
+            return;
+        }
 
         messageMap.add(new DoubleValue<>(receiver, sender));
 

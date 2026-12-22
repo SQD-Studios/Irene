@@ -6,6 +6,7 @@ import com.sqdstudios.irene.api.channel.ChatChannel;
 import com.sqdstudios.irene.channels.generic.CustomChatChannel;
 import com.sqdstudios.irene.channels.generic.GenericChatChannel;
 import com.sqdstudios.irene.channels.generic.LocalChatChannel;
+import com.sqdstudios.sqdlib.paper.config.ConfigReloadable;
 import com.sqdstudios.sqdlib.paper.util.ConfigUtil;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
@@ -18,7 +19,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 
-public class ChannelManager implements ChannelService {
+public class ChannelManager implements ChannelService, ConfigReloadable {
 
     public final boolean isEnabled;
     private final ConcurrentHashMap<Class<? extends ChatChannel>, Collection<ChatChannel>> channels = new ConcurrentHashMap<>();
@@ -118,7 +119,7 @@ public class ChannelManager implements ChannelService {
         return channels.containsKey(channel);
     }
 
-    public void reloadConfig() {
+    public void reload() {
         this.config = ConfigUtil.loadDataFile(plugin, "channels.yml");
         channels.values().forEach(channelCollection ->
                 channelCollection.forEach(channel -> {

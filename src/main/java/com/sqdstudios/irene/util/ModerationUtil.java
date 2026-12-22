@@ -4,6 +4,7 @@ import com.google.common.base.Strings;
 import com.sqdstudios.irene.IrenePlugin;
 import com.sqdstudios.irene.api.moderation.ModerationResult;
 import com.sqdstudios.irene.api.moderation.PunishType;
+import com.sqdstudios.sqdlib.paper.config.ConfigReloadable;
 import com.sqdstudios.sqdlib.paper.util.ColorUtil;
 import com.sqdstudios.sqdlib.paper.util.ConfigUtil;
 import net.kyori.adventure.text.Component;
@@ -22,7 +23,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
-public class ModerationUtil {
+public class ModerationUtil implements ConfigReloadable {
 
     private static final PlainTextComponentSerializer PLAIN_TEXT_COMPONENT_SERIALIZER = PlainTextComponentSerializer.plainText();
 
@@ -47,7 +48,7 @@ public class ModerationUtil {
     public ModerationUtil(IrenePlugin plugin) {
         this.plugin = plugin;
 
-        reloadConfig();
+        reload();
     }
 
     private static boolean isExcluded(WordFilter filter, String message) {
@@ -317,7 +318,7 @@ public class ModerationUtil {
         messageMap.remove(uuid);
     }
 
-    public void reloadConfig() {
+    public void reload() {
         FileConfiguration config = ConfigUtil.loadDataFile(plugin, "moderation.yml");
 
         this.isEnabled = config.getBoolean("moderation.enabled", false);

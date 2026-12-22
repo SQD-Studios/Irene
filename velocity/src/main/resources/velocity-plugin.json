@@ -1,0 +1,11 @@
+{
+  "id": "irene",
+  "name": "Irene",
+  "version": "${description}",
+  "description": "${description}",
+  "authors": [
+    "SQD Studios"
+  ],
+  "dependencies": [],
+  "main": "com.sqdstudios.irene.velocity.IreneVelocityPlugin"
+}

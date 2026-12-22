@@ -1,5 +1,5 @@
 [versions]
-sqdlib = "4.1.1"
+sqdlib = "4.1.2"
 faststats = "0.33.1"
 
 placeholderapi = "2.12.3"
@@ -7,6 +7,7 @@ luckperms = "5.5"
 essx = "2.21.2"
 dc-srv = "1.29.0"
 pe = "2.14.0"
+velocity = "4.4.2-SNAPSHOT"
 
 strokk-commands = "2.3.2"
 
@@ -37,6 +38,7 @@ jnats = { module = "io.nats:jnats", version.ref = "jnats" }
 
 floodgate = { module = "org.geysermc.floodgate:api", version = "+" }
 packetevents = { module = "com.github.retrooper:packetevents-spigot", version.ref = "pe" }
+velocity-api = { module = "com.velocitypowered:velocity-api", version.ref = "velocity" }
 
 [plugins]
 
