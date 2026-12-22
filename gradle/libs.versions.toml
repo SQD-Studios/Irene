@@ -1,7 +1,6 @@
 [versions]
-paper = "26.3.build.+"
-bstats = "3.2.1"
-sqdlib = "2.1.2"
+sqdlib = "4.1.1"
+faststats = "0.33.1"
 
 placeholderapi = "2.12.3"
 luckperms = "5.5"
@@ -19,9 +18,8 @@ shadow = "9.6.1"
 run-task = "3.1.0"
 
 [libraries]
-paper = { module = "io.papermc.paper:paper-api", version.ref = "paper" }
-bstats-bukkit = { module = "org.bstats:bstats-bukkit", version.ref = "bstats" }
-sqdlib-paper = { module = "net.chamosmp.sqdlib:sqdlib-paper", version.ref = "sqdlib" }
+faststats-bukkit = { module = "dev.faststats.metrics:bukkit", version.ref = "faststats" }
+sqdlib-paper = { module = "com.sqdstudios.sqdlib:sqdlib-paper", version.ref = "sqdlib" }
 
 placeholderapi = { module = "me.clip:placeholderapi", version.ref = "placeholderapi" }
 luckperms = { module = "net.luckperms:api", version.ref = "luckperms" }

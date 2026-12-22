@@ -1,6 +1,5 @@
 package com.sqdstudios.irene.api.channel;
 
-import net.chamosmp.sqdlib.lang.value.DoubleValue;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;

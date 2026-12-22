@@ -5,12 +5,22 @@ plugins {
     alias(libs.plugins.run.paper)
 }
 
+repositories {
+    maven("https://repo.faststats.dev/releases")
+    maven("https://eldonexus.de/repository/maven-public/")
+    maven("https://repo.extendedclip.com/releases/")
+    maven("https://nexus.scarsz.me/content/groups/public/")
+    maven("https://repo.essentialsx.net/releases/")
+    mavenCentral()
+    maven("https://repo.opencollab.dev/main/")
+}
+
 dependencies {
     implementation(project(":api")) {
         exclude("net.chamosmp.sqdlib")
     }
     implementation(libs.sqdlib.paper)
-    implementation(libs.bstats.bukkit)
+    implementation(libs.faststats.bukkit)
 
     // StrokkCommands
     compileOnly(libs.strokk.paper)
@@ -42,8 +52,16 @@ tasks {
     shadowJar {
         configurations = project.configurations.runtimeClasspath.map { setOf(it) }
 
-        relocate("net.chamosmp.sqdlib", "net.chamosmp.irene.libs.sqdlib")
-        relocate("org.bstats", "net.chamosmp.irene.libs.bstats")
+        relocate("com.sqdstudios.sqdlib", "com.sqdstudios.irene.libs.sqdlib")
+        relocate("dev.faststats", "com.sqdstudios.irene.libs.faststats")
+
+        exclude("com/sqdstudios/sqdlib/annotations/**")
+        exclude("com/sqdstudios/sqdlib/enums/**")
+        exclude("com/sqdstudios/sqdlib/lang/util/**")
+        exclude("com/sqdstudios/sqdlib/lang/paper/chamogui/**")
+        exclude("com/sqdstudios/sqdlib/lang/paper/econ/**")
+        exclude("com/sqdstudios/sqdlib/lang/paper/note/**")
+        exclude("com/sqdstudios/sqdlib/lang/paper/plugin/**")
     }
 
     withType<JavaCompile> {

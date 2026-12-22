@@ -1,6 +1,6 @@
 package com.sqdstudios.irene.api.moderation;
 
-import net.chamosmp.sqdlib.paper.util.ColorUtil;
+import com.sqdstudios.sqdlib.paper.util.ColorUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;

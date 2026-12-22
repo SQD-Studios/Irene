@@ -14,12 +14,13 @@ import java.util.UUID;
 public class IreneRemoteChatEvent extends IreneChatEvent {
     /**
      * The constructor
-     * @param fullMessage the message
+     *
+     * @param fullMessage      the message
      * @param moderationResult the moderation result
-     * @param playerUuid the player's uuid
+     * @param playerUuid       the player's uuid
      */
     @ApiStatus.Internal
     public IreneRemoteChatEvent(Component fullMessage, ModerationResult moderationResult, UUID playerUuid) {
-        super(fullMessage, null, playerUuid, moderationResult, true);
+        super(fullMessage, playerUuid, moderationResult);
     }
 }

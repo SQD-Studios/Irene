@@ -1,5 +1,5 @@
-main: net.chamosmp.irene.IrenePlugin
-loader: net.chamosmp.irene.IreneLoader
+main: com.sqdstudios.irene.IrenePlugin
+loader: com.sqdstudios.irene.IreneLoader
 
 name: Irene
 
