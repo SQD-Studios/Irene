@@ -54,10 +54,12 @@ public interface MessageMessaging {
         return JSON_MESSAGE_PREFIX + GsonComponentSerializer.gson().serialize(message);
     }
 
+    GsonComponentSerializer gson = GsonComponentSerializer.gson();
+
     static @NonNull Component deserializeMessage(@NonNull String payload) {
         if (payload.startsWith(JSON_MESSAGE_PREFIX)) {
             try {
-                return GsonComponentSerializer.gson().deserialize(payload.substring(JSON_MESSAGE_PREFIX.length()));
+                return gson.deserialize(payload.substring(JSON_MESSAGE_PREFIX.length()));
             } catch (RuntimeException ignored) {
                 // Fall through to the legacy MiniMessage format for malformed/old payloads.
             }
