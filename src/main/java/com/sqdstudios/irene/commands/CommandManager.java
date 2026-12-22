@@ -27,6 +27,8 @@ public class CommandManager {
     private final Plugin plugin;
     private final ModerationUtil moderationUtil;
     private final Map<UUID, Set<UUID>> ignoredCache = new ConcurrentHashMap<>();
+    // Reverse index: target UUID -> viewers who ignore that target.
+    private final Map<UUID, Set<UUID>> ignorersByTarget = new ConcurrentHashMap<>();
     private final Map<UUID, ConversationTarget> conversations = new ConcurrentHashMap<>();
     public DoubleValueList<Player, Player> messageMap = DoubleValueList.of();
     private @Nullable MessageMessaging messageMessaging;
@@ -87,22 +89,65 @@ public class CommandManager {
      * Warms the cache on join.
      */
     public void loadIgnored(Player player) {
-        ignoredCache.put(player.getUniqueId(), readIgnored(player));
+        UUID viewerUuid = player.getUniqueId();
+        Set<UUID> ignored = readIgnored(player);
+        Set<UUID> previous = ignoredCache.put(viewerUuid, ignored);
+        unindexIgnored(viewerUuid, previous);
+        indexIgnored(viewerUuid, ignored);
     }
 
     public void unloadIgnored(UUID uuid) {
-        ignoredCache.remove(uuid);
+        Set<UUID> previous = ignoredCache.remove(uuid);
+        unindexIgnored(uuid, previous);
         conversations.remove(uuid);
     }
 
     public Set<UUID> getIgnoredUuids(Player player) {
-        Set<UUID> cached = ignoredCache.get(player.getUniqueId());
+        UUID viewerUuid = player.getUniqueId();
+        Set<UUID> cached = ignoredCache.get(viewerUuid);
         if (cached != null) {
             return cached;
         }
         Set<UUID> loaded = readIgnored(player);
-        ignoredCache.put(player.getUniqueId(), loaded);
+        Set<UUID> existing = ignoredCache.putIfAbsent(viewerUuid, loaded);
+        if (existing != null) {
+            return existing;
+        }
+        indexIgnored(viewerUuid, loaded);
         return loaded;
+    }
+
+    /**
+     * @return the viewers that currently ignore {@code targetUuid}, or an empty set when nobody does.
+     */
+    public Set<UUID> getIgnorers(UUID targetUuid) {
+        Set<UUID> ignorers = ignorersByTarget.get(targetUuid);
+        return ignorers != null ? ignorers : Set.of();
+    }
+
+    private void indexIgnored(UUID viewerUuid, Set<UUID> ignoredTargets) {
+        if (ignoredTargets.isEmpty()) {
+            return;
+        }
+        for (UUID targetUuid : ignoredTargets) {
+            ignorersByTarget.compute(targetUuid, (_, ignorers) -> {
+                Set<UUID> set = ignorers != null ? ignorers : ConcurrentHashMap.newKeySet();
+                set.add(viewerUuid);
+                return set;
+            });
+        }
+    }
+
+    private void unindexIgnored(UUID viewerUuid, @Nullable Set<UUID> ignoredTargets) {
+        if (ignoredTargets == null || ignoredTargets.isEmpty()) {
+            return;
+        }
+        for (UUID targetUuid : ignoredTargets) {
+            ignorersByTarget.computeIfPresent(targetUuid, (_, ignorers) -> {
+                ignorers.remove(viewerUuid);
+                return ignorers.isEmpty() ? null : ignorers;
+            });
+        }
     }
 
     public void addIgnoredPlayer(Player player, OfflinePlayer toIgnore) {
@@ -139,7 +184,11 @@ public class CommandManager {
     private void writeIgnored(Player player, Set<UUID> ignored) {
         List<String> list = ignored.stream().map(UUID::toString).toList();
         player.getPersistentDataContainer().set(ignoredKey, PersistentDataType.LIST.strings(), new ArrayList<>(list));
-        ignoredCache.put(player.getUniqueId(), Set.copyOf(ignored));
+        UUID viewerUuid = player.getUniqueId();
+        Set<UUID> newIgnored = Set.copyOf(ignored);
+        Set<UUID> previous = ignoredCache.put(viewerUuid, newIgnored);
+        unindexIgnored(viewerUuid, previous);
+        indexIgnored(viewerUuid, newIgnored);
     }
 
     public void sendMessage(Player receiver, Player sender, String message) {

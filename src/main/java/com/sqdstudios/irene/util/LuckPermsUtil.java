@@ -5,16 +5,16 @@ import com.sqdstudios.sqdlib.paper.util.LoggerUtil;
 import com.sqdstudios.sqdlib.util.log.LogType;
 import net.luckperms.api.LuckPerms;
 import net.luckperms.api.cacheddata.CachedMetaData;
-import net.luckperms.api.model.user.User;
 import net.luckperms.api.model.user.UserManager;
 import net.luckperms.api.platform.PlayerAdapter;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredServiceProvider;
-import org.jetbrains.annotations.NotNull;
+import org.jspecify.annotations.NullMarked;
 
 import java.util.Objects;
 
+@NullMarked
 public record LuckPermsUtil(LuckPerms luckPerms, PlayerAdapter<Player> playerAdapter, UserManager userManager) {
     public LuckPermsUtil(Plugin plugin) {
         final RegisteredServiceProvider<LuckPerms> luckPermsProvider = plugin.getServer().getServicesManager().getRegistration(LuckPerms.class);
@@ -38,7 +38,7 @@ public record LuckPermsUtil(LuckPerms luckPerms, PlayerAdapter<Player> playerAda
      * @param player The player to get the prefix from
      * @return the prefix
      */
-    public @NotNull String getPrefix(@NotNull Player player) {
+    public String getPrefix(Player player) {
         String prefix = getCachedMetaData(player).getPrefix();
         return Objects.requireNonNullElse(prefix, "");
     }
@@ -52,21 +52,17 @@ public record LuckPermsUtil(LuckPerms luckPerms, PlayerAdapter<Player> playerAda
      * @param player The player to get the prefix from
      * @return the suffix
      */
-    public @NotNull String getSuffix(@NotNull Player player) {
+    public String getSuffix(Player player) {
         String suffix = getCachedMetaData(player).getSuffix();
         return Objects.requireNonNullElse(suffix, "");
     }
 
     @Override
-    public @NotNull LuckPerms luckPerms() {
+    public LuckPerms luckPerms() {
         return luckPerms;
     }
 
-    public @NotNull CachedMetaData getCachedMetaData(@NotNull Player player) {
-        User user = userManager.getUser(player.getUniqueId());
-        if (user != null)
-            return user.getCachedData().getMetaData();
-        else
-            return playerAdapter.getMetaData(player);
+    public CachedMetaData getCachedMetaData(Player player) {
+        return playerAdapter.getMetaData(player);
     }
 }

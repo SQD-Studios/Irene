@@ -18,8 +18,13 @@ import com.sqdstudios.irene.util.*;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
+import java.util.Set;
+import java.util.UUID;
+
+@NullMarked
 public class ChatReportListener implements PacketListener {
     private final IrenePlugin plugin;
     private final ChatLoggerUtil logger;
@@ -116,14 +121,16 @@ public class ChatReportListener implements PacketListener {
         }
 
         FakeSignedMessage finalSenderMessage = senderMessage;
+        Set<UUID> ignorers = commandManager.getIgnorers(player.getUniqueId());
+        boolean skipChannelFilter = channel == null || channelManager == null
+                || channelManager.canSkipAudienceFiltering(channel);
         Bukkit.getServer().forEachAudience(audience -> {
             if (audience instanceof Player viewerPlayer) {
-                if (commandManager.getIgnoredUuids(viewerPlayer).contains(player.getUniqueId())) {
+                if (!ignorers.isEmpty() && ignorers.contains(viewerPlayer.getUniqueId())) {
                     return;
                 }
 
-                if (channel != null && channelManager != null
-                        && !channel.canAudienceSee(player, audience, channelManager.getChannel(viewerPlayer))) {
+                if (!skipChannelFilter && !channel.canAudienceSee(player, audience, channelManager.getChannel(viewerPlayer))) {
                     return;
                 }
             }

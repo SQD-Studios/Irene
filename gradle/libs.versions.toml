@@ -20,6 +20,7 @@ run-task = "3.1.0"
 
 [libraries]
 faststats-bukkit = { module = "dev.faststats.metrics:bukkit", version.ref = "faststats" }
+faststats-velocity = { module = "dev.faststats.metrics:velocity", version.ref = "faststats" }
 sqdlib-paper = { module = "com.sqdstudios.sqdlib:sqdlib-paper", version.ref = "sqdlib" }
 
 placeholderapi = { module = "me.clip:placeholderapi", version.ref = "placeholderapi" }

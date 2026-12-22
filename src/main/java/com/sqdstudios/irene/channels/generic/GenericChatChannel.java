@@ -27,4 +27,12 @@ public interface GenericChatChannel extends ChatChannel {
     default @NonNull BiPredicate<Player, Audience> canAudienceSee() {
         return (_, _) -> true;
     }
+
+    /**
+     * Whether {@link #canAudienceSee()} accepts every audience unconditionally. Channels that can
+     * restrict visibility (for example by distance) must keep the default {@code false}.
+     */
+    default boolean hasUnrestrictedVisibility() {
+        return false;
+    }
 }

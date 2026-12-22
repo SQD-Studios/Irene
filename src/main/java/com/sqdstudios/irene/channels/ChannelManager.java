@@ -29,6 +29,7 @@ public class ChannelManager implements ChannelService, ConfigReloadable {
     private final IrenePlugin plugin;
     public ConfigurationSection config;
     private String defaultChannelName;
+    private volatile @Nullable ChatChannel defaultChannel;
 
     public ChannelManager(IrenePlugin plugin) {
         this.plugin = plugin;
@@ -49,6 +50,7 @@ public class ChannelManager implements ChannelService, ConfigReloadable {
                 );
             }
         }
+        refreshDefaultChannel();
     }
 
     public @Nullable ChatChannel fromSetCommand(String name) {
@@ -57,13 +59,17 @@ public class ChannelManager implements ChannelService, ConfigReloadable {
 
 
     @Override
-    public @Nullable ChatChannel fromName(String name) {
+    public @Nullable ChatChannel fromName(@NonNull String name) {
         return channelNames.get(name);
     }
 
     public @Nullable ChatChannel getDefaultChannel() {
+        return defaultChannel;
+    }
+
+    private void refreshDefaultChannel() {
         ChatChannel channel = fromName(defaultChannelName);
-        return channel != null && channel.isEnabled() ? channel : null;
+        this.defaultChannel = channel != null && channel.isEnabled() ? channel : null;
     }
 
     @Override
@@ -79,7 +85,32 @@ public class ChannelManager implements ChannelService, ConfigReloadable {
 
     @Override
     public @Nullable ChatChannel getChannel(@NonNull Player player) {
-        return players.getOrDefault(player.getUniqueId(), getDefaultChannel());
+        ChatChannel channel = players.get(player.getUniqueId());
+        return channel != null ? channel : getDefaultChannel();
+    }
+
+    /**
+     * @return whether every audience can see messages sent to this channel, so the per-viewer
+     * channel predicate can be skipped entirely.
+     */
+    public boolean canSkipAudienceFiltering(@Nullable ChatChannel channel) {
+        if (channel == null) {
+            return true;
+        }
+        if (!(channel instanceof GenericChatChannel generic) || !generic.hasUnrestrictedVisibility()) {
+            return false;
+        }
+        ChatChannel defaultChannel = getDefaultChannel();
+        if (defaultChannel == null || !channel.equals(defaultChannel)) {
+            return false;
+        }
+        // Players without an explicit channel use the default channel.
+        for (ChatChannel assigned : players.values()) {
+            if (!channel.equals(assigned)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     @Override
@@ -130,6 +161,7 @@ public class ChannelManager implements ChannelService, ConfigReloadable {
         );
         this.defaultChannelName = config.getString("default-channel", "global");
         players.values().removeIf(channel -> !isChannelRegistered(channel) || !channel.isEnabled());
+        refreshDefaultChannel();
     }
 
     @Override
@@ -140,6 +172,7 @@ public class ChannelManager implements ChannelService, ConfigReloadable {
         }
         setCommandToClass.put(channel.setCommand(), channel.name());
         channelNames.put(channel.name(), channel);
+        refreshDefaultChannel();
     }
 
     @Override
@@ -153,5 +186,6 @@ public class ChannelManager implements ChannelService, ConfigReloadable {
             setCommandToClass.remove(channel.setCommand());
         }
         players.values().removeIf(c -> c.equals(channel));
+        refreshDefaultChannel();
     }
 }

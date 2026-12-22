@@ -17,11 +17,12 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 import java.util.*;
 
+@NullMarked
 public class JoinLeaveListener implements Listener {
 
     private final IrenePlugin plugin;
@@ -30,6 +31,11 @@ public class JoinLeaveListener implements Listener {
     private final ModerationUtil moderationUtil;
     private final @Nullable MessageMessaging messageMessaging;
     private final ChannelManager channelManager;
+
+    private final Object offlineHeadLock = new Object();
+    private @Nullable Set<String> offlineHeadNames;
+    private @Nullable String cachedOfflineHeadsCharacter;
+    private @Nullable List<String> cachedOfflineHeads;
 
     public JoinLeaveListener(IrenePlugin plugin, LuckPermsUtil util, CommandManager commandManager,
                              ModerationUtil moderationUtil, @Nullable MessageMessaging messageMessaging,
@@ -62,29 +68,52 @@ public class JoinLeaveListener implements Listener {
                             .map(playerName -> pingChar + playerName)
                             .toList()
             );
-            Bukkit.getServer().getOnlinePlayers().stream()
-                    .filter(pl -> !pl.equals(player))
-                    .forEach(pl -> pl.addCustomChatCompletions(List.of(pingChar + player.getName())));
+            List<String> joiningPing = List.of(pingChar + player.getName());
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                if (!online.equals(player)) {
+                    online.addCustomChatCompletions(joiningPing);
+                }
+            }
         }
 
         if (emojiPlayerHeadCompletionsEnabled()) {
             String emojiChar = emojiCharacter();
-            // The joining player is no longer an offline head emoji for anyone.
-            List<String> ownHead = List.of(emojiChar + player.getName() + emojiChar);
-            for (Player online : Bukkit.getOnlinePlayers()) {
-                online.removeCustomChatCompletions(ownHead);
+            String playerName = player.getName();
+            List<String> offlineHeads;
+            boolean wasOffline;
+            synchronized (offlineHeadLock) {
+                Set<String> names = ensureOfflineHeadNamesLocked();
+                wasOffline = names.remove(playerName);
+                if (wasOffline) {
+                    cachedOfflineHeads = null;
+                }
+                offlineHeads = offlineHeadCompletionsLocked(emojiChar);
             }
-            List<String> offlineHeads = offlineHeadCompletions(emojiChar);
+            if (wasOffline) {
+                // The joining player is no longer an offline head emoji for anyone.
+                List<String> ownHead = List.of(emojiChar + playerName + emojiChar);
+                for (Player online : Bukkit.getOnlinePlayers()) {
+                    online.removeCustomChatCompletions(ownHead);
+                }
+            }
             if (!offlineHeads.isEmpty()) {
                 player.addCustomChatCompletions(offlineHeads);
             }
         }
 
         FileConfiguration config = plugin.getConfig();
+        boolean firstJoin = !player.hasPlayedBefore();
+        boolean joinAndLeaveEnabled = config.getBoolean("join-and-leave-messages.enabled");
+        boolean firstJoinMessagesEnabled = firstJoin && config.getBoolean("first-join-message.enabled");
+        boolean joinMessagesEnabled = config.getBoolean("join-message.enabled")
+                && (!firstJoin || config.getBoolean("join-message.send-on-first-join"));
+        if (!joinAndLeaveEnabled && !firstJoinMessagesEnabled && !joinMessagesEnabled) {
+            return;
+        }
 
         Map<String, String> placeholders = getPlaceholders(player);
 
-        if (config.getBoolean("join-and-leave-messages.enabled")) {
+        if (joinAndLeaveEnabled) {
             String join = config.getString("join-and-leave-messages.join");
 
             if (join != null) {
@@ -92,16 +121,14 @@ public class JoinLeaveListener implements Listener {
             }
         }
 
-        if (!player.hasPlayedBefore() && config.getBoolean("first-join-message.enabled")) { // On first join
+        if (firstJoinMessagesEnabled) { // On first join
             List<String> messages = config.getStringList("first-join-message.messages");
             sendMultipleMessages(messages, player, placeholders);
         }
 
-        if (config.getBoolean("join-message.enabled")) {
-            if (player.hasPlayedBefore() || config.getBoolean("join-message.send-on-first-join")) {
-                List<String> messages = config.getStringList("join-message.messages");
-                sendMultipleMessages(messages, player, placeholders);
-            }
+        if (joinMessagesEnabled) {
+            List<String> messages = config.getStringList("join-message.messages");
+            sendMultipleMessages(messages, player, placeholders);
         }
     }
 
@@ -116,7 +143,6 @@ public class JoinLeaveListener implements Listener {
             messageMessaging.updateRemovePlayer(player.getUniqueId().toString());
         }
         FileConfiguration config = plugin.getConfig();
-        Map<String, String> placeholders = getPlaceholders(player);
 
         if (config.getBoolean("pings.enabled", true) && config.getBoolean("pings.chat-complete", true)) { // Some weird stuff
             String pingChar = config.getString("pings.ping-character", "@");
@@ -126,15 +152,27 @@ public class JoinLeaveListener implements Listener {
                             .map(playerName -> pingChar + playerName)
                             .toList()
             );
-            Bukkit.getServer().getOnlinePlayers().stream()
-                    .filter(pl -> !pl.equals(player))
-                    .forEach(pl -> pl.removeCustomChatCompletions(List.of(pingChar + player.getName())));
+            List<String> leavingPing = List.of(pingChar + player.getName());
+            for (Player online : Bukkit.getOnlinePlayers()) {
+                if (!online.equals(player)) {
+                    online.removeCustomChatCompletions(leavingPing);
+                }
+            }
         }
 
         if (emojiPlayerHeadCompletionsEnabled()) {
             String emojiChar = emojiCharacter();
+            String playerName = player.getName();
+            if (PlayerHeadObjectContents.isValidName(playerName)) {
+                synchronized (offlineHeadLock) {
+                    Set<String> names = ensureOfflineHeadNamesLocked();
+                    if (names.add(playerName)) {
+                        cachedOfflineHeads = null;
+                    }
+                }
+            }
             // Now that the player is leaving, their head emoji becomes an offline completion.
-            List<String> leavingHead = List.of(emojiChar + player.getName() + emojiChar);
+            List<String> leavingHead = List.of(emojiChar + playerName + emojiChar);
             for (Player online : Bukkit.getOnlinePlayers()) {
                 if (!online.equals(player)) {
                     online.addCustomChatCompletions(leavingHead);
@@ -146,7 +184,7 @@ public class JoinLeaveListener implements Listener {
             String leave = config.getString("join-and-leave-messages.leave");
 
             if (leave != null) {
-                event.quitMessage(ColorUtil.parse(player, leave, placeholders));
+                event.quitMessage(ColorUtil.parse(player, leave, getPlaceholders(player)));
             }
         }
     }
@@ -162,8 +200,12 @@ public class JoinLeaveListener implements Listener {
         return character == null || character.isEmpty() ? ":" : character;
     }
 
-    private List<String> offlineHeadCompletions(String emojiChar) {
-        Set<String> completions = new LinkedHashSet<>();
+    private Set<String> ensureOfflineHeadNamesLocked() {
+        Set<String> names = offlineHeadNames;
+        if (names != null) {
+            return names;
+        }
+        names = new LinkedHashSet<>();
         for (OfflinePlayer offlinePlayer : Bukkit.getOfflinePlayers()) {
             if (offlinePlayer.isOnline()) {
                 continue;
@@ -172,19 +214,40 @@ public class JoinLeaveListener implements Listener {
             if (name == null || name.isEmpty() || !PlayerHeadObjectContents.isValidName(name)) {
                 continue;
             }
-            completions.add(emojiChar + name + emojiChar);
+            names.add(name);
         }
-        return new ArrayList<>(completions);
+        offlineHeadNames = names;
+        return names;
     }
 
-    private void sendMultipleMessages(@NotNull List<String> messages, @NotNull Player player, @Nullable Map<?, ?> placeholders) {
+    private List<String> offlineHeadCompletionsLocked(String emojiChar) {
+        List<String> cached = cachedOfflineHeads;
+        if (cached != null && emojiChar.equals(cachedOfflineHeadsCharacter)) {
+            return cached;
+        }
+        Set<String> names = offlineHeadNames;
+        if (names == null || names.isEmpty()) {
+            cached = List.of();
+        } else {
+            List<String> completions = new ArrayList<>(names.size());
+            for (String name : names) {
+                completions.add(emojiChar + name + emojiChar);
+            }
+            cached = List.copyOf(completions);
+        }
+        cachedOfflineHeadsCharacter = emojiChar;
+        cachedOfflineHeads = cached;
+        return cached;
+    }
+
+    private void sendMultipleMessages(List<String> messages, Player player, @Nullable Map<?, ?> placeholders) {
         for (String message : messages) {
             if (placeholders == null) placeholders = Map.of();
             player.sendMessage(ColorUtil.parse(player, message, placeholders));
         }
     }
 
-    private Map<String, String> getPlaceholders(@NotNull Player player) {
+    private Map<String, String> getPlaceholders(Player player) {
         return Map.of(
                 "name", player.getName(),
                 "prefix", util.getPrefix(player),

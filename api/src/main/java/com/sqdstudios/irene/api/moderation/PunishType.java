@@ -4,7 +4,7 @@ import com.sqdstudios.sqdlib.paper.util.ColorUtil;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.time.Duration;
@@ -12,6 +12,7 @@ import java.time.Duration;
 /**
  * An Enum with all punish types that could be used in moderation
  */
+@NullMarked
 public enum PunishType {
     /**
      * Mutes the player, only on Litebans (for now)
@@ -56,7 +57,9 @@ public enum PunishType {
      * @param reason the reason
      * @param time   for how much time
      */
-    public void punish(@NonNull Player player, Plugin plugin, String reason, int time) {
+    public void punish(Player player, Plugin plugin, @Nullable String reason, int time) {
+        if (this.equals(NONE)) return;
+
         Bukkit.getServer().getGlobalRegionScheduler().run(plugin, _ -> {
             String liteBansTime = "";
             Duration duration = null;
@@ -67,8 +70,7 @@ public enum PunishType {
             }
 
             switch (this) {
-                case NONE -> { // Do nothing
-                }
+                // Do nothing
                 case BAN -> {
                     if (IS_LITEBANS) {
                         Bukkit.getServer().dispatchCommand(Bukkit.getConsoleSender(), "ipban " + player.getName() + liteBansTime + "--sender=Irene " + reason);

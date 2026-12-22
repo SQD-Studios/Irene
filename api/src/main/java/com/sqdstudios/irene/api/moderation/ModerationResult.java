@@ -1,8 +1,11 @@
 package com.sqdstudios.irene.api.moderation;
 
+import org.jspecify.annotations.NullMarked;
+
 /**
  * All results that could come out from the Moderation
  */
+@NullMarked
 public enum ModerationResult {
     /**
      * The message passes with no violations

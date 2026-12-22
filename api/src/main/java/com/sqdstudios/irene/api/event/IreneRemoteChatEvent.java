@@ -3,6 +3,7 @@ package com.sqdstudios.irene.api.event;
 import com.sqdstudios.irene.api.moderation.ModerationResult;
 import net.kyori.adventure.text.Component;
 import org.jetbrains.annotations.ApiStatus;
+import org.jspecify.annotations.NullMarked;
 
 import java.util.UUID;
 
@@ -11,6 +12,7 @@ import java.util.UUID;
  *
  * @see IreneChatEvent
  */
+@NullMarked
 public class IreneRemoteChatEvent extends IreneChatEvent {
     /**
      * The constructor

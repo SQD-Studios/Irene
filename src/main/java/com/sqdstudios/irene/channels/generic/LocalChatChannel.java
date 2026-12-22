@@ -2,7 +2,6 @@ package com.sqdstudios.irene.channels.generic;
 
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
-import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.NonNull;
@@ -21,12 +20,9 @@ public class LocalChatChannel implements GenericChatChannel {
 
             if (!sender.getWorld().equals(viewer.getWorld())) return false;
 
-            Location senderLocation = sender.getLocation();
-            Location viewerLocation = viewer.getLocation();
-
-            double dx = senderLocation.getX() - viewerLocation.getX();
-            double dy = senderLocation.getY() - viewerLocation.getY();
-            double dz = senderLocation.getZ() - viewerLocation.getZ();
+            double dx = sender.getX() - viewer.getX();
+            double dy = sender.getY() - viewer.getY();
+            double dz = sender.getZ() - viewer.getZ();
 
             return Math.abs(dx) <= radius && Math.abs(dy) <= radius && Math.abs(dz) <= radius;
         }

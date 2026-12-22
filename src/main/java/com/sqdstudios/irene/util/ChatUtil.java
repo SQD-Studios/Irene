@@ -16,17 +16,23 @@ import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
-import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.UnknownNullability;
+import org.jspecify.annotations.NullMarked;
 
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
 
+@NullMarked
 public class ChatUtil extends DeleteMessageUtil implements ConfigReloadable {
 
     private static final Map<String, Component> EMOJI_CACHE = new ConcurrentHashMap<>();
     private static final Map<String, Pattern> EMOJI_PATTERNS = new ConcurrentHashMap<>();
+    private static final Map<String, TextReplacementConfig> EMOJI_REPLACEMENTS = new ConcurrentHashMap<>();
 
     private final IrenePlugin plugin;
 
@@ -36,8 +42,8 @@ public class ChatUtil extends DeleteMessageUtil implements ConfigReloadable {
     private volatile TextColor pingColor = NamedTextColor.GOLD;
     private volatile boolean pingOnlySound = true;
 
-    private volatile String cachedPingCharacter;
-    private volatile Pattern cachedPingPattern;
+    private volatile @UnknownNullability String cachedPingCharacter;
+    private volatile @UnknownNullability Pattern cachedPingPattern;
 
     public ChatUtil(IrenePlugin plugin) {
         super(plugin);
@@ -49,17 +55,25 @@ public class ChatUtil extends DeleteMessageUtil implements ConfigReloadable {
      * @param items       whether material emojis (e.g. {@code :ender_pearl:}) are enabled
      * @param playerHeads whether player head emojis are enabled
      */
-    public static @NotNull Component emojiPlaceholder(@NotNull Component message, @NotNull String emojiCharacter,
-                                                      boolean items, boolean playerHeads) {
-        return message.replaceText(TextReplacementConfig.builder()
-                .match(EMOJI_PATTERNS.computeIfAbsent(emojiCharacter,
-                        character -> Pattern.compile(Pattern.quote(character) + "(\\S+?)" + Pattern.quote(character))))
-                .replacement((result, _) -> keyEmojiPlaceholder(result.group(1), emojiCharacter, items, playerHeads))
-                .build());
+    public static Component emojiPlaceholder(Component message, String emojiCharacter, boolean items, boolean playerHeads) {
+        String configKey = (items ? "i" : "-") + (playerHeads ? "p" : "-") + ":" + emojiCharacter;
+        TextReplacementConfig replacement = EMOJI_REPLACEMENTS.get(configKey);
+        if (replacement == null) {
+            Pattern pattern = EMOJI_PATTERNS.computeIfAbsent(emojiCharacter,
+                    character -> Pattern.compile(Pattern.quote(character) + "(\\S+?)" + Pattern.quote(character)));
+            replacement = TextReplacementConfig.builder()
+                    .match(pattern)
+                    .replacement((result, _) -> keyEmojiPlaceholder(result.group(1), emojiCharacter, items, playerHeads))
+                    .build();
+            if (EMOJI_REPLACEMENTS.size() > 64) {
+                EMOJI_REPLACEMENTS.clear();
+            }
+            EMOJI_REPLACEMENTS.put(configKey, replacement);
+        }
+        return message.replaceText(replacement);
     }
 
-    private static @NotNull Component keyEmojiPlaceholder(@NotNull String key, @NotNull String emojiChar,
-                                                          boolean items, boolean playerHeads) {
+    private static Component keyEmojiPlaceholder(String key, String emojiChar, boolean items, boolean playerHeads) {
         String cacheKey = (items ? "i" : "-") + (playerHeads ? "p" : "-") + ":" + emojiChar + ":" + key;
         Component cached = EMOJI_CACHE.get(cacheKey);
         if (cached != null) {
@@ -114,11 +128,26 @@ public class ChatUtil extends DeleteMessageUtil implements ConfigReloadable {
         this.pingOnlySound = config.getBoolean("pings.toggle-ping.only-sound", true);
     }
 
-    public @NotNull Component pingCheck(@NotNull Component message, @NotNull String pingChar) {
-        return message.replaceText(TextReplacementConfig.builder()
+    public Component pingCheck(Component message, String pingChar) {
+        PingContext context = new PingContext();
+        TextReplacementConfig replacement = TextReplacementConfig.builder()
                 .match(pingPattern(pingChar))
-                .replacement((result, _) -> pingWithPlayer(result.group(1), pingChar))
-                .build());
+                .replacement((result, _) -> pingWithPlayer(result.group(1), pingChar, context))
+                .build();
+        Component result = message.replaceText(replacement);
+
+        if (!context.pinged.isEmpty()) {
+            Sound sound = pingSound;
+            float volume = pingVolume;
+            float pitch = pingPitch;
+            for (Player target : context.pinged.values()) {
+                target.getScheduler().run(plugin, _ -> {
+                    target.stopSound(sound);
+                    target.playSound(target, sound, volume, pitch);
+                }, null);
+            }
+        }
+        return result;
     }
 
     private Pattern pingPattern(String pingChar) {
@@ -132,18 +161,9 @@ public class ChatUtil extends DeleteMessageUtil implements ConfigReloadable {
         return pattern;
     }
 
-    private @NotNull Component pingWithPlayer(@NotNull String key, @NotNull String pingChar) {
+    private Component pingWithPlayer(String key, String pingChar, PingContext context) {
         Component result = Component.text(pingChar + key);
-        Player player = Bukkit.getPlayerExact(key);
-        if (player == null) {
-            for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
-                if (onlinePlayer.getName().equalsIgnoreCase(key)) {
-                    player = onlinePlayer;
-                    break;
-                }
-            }
-        }
-        final Player target = player;
+        Player target = context.resolve(key);
         if (target != null && target.isConnected()) {
             boolean pingsEnabled = PingToggleCommand.isPingEnabled(target);
 
@@ -154,15 +174,32 @@ public class ChatUtil extends DeleteMessageUtil implements ConfigReloadable {
             }
 
             if (pingsEnabled) {
-                Sound sound = pingSound;
-                float volume = pingVolume;
-                float pitch = pingPitch;
-                target.getScheduler().run(plugin, _ -> {
-                    target.stopSound(sound);
-                    target.playSound(target, sound, volume, pitch);
-                }, null);
+                // Deduplicate targets so mentioning the same player several times in one message
+                // only schedules one sound task.
+                context.pinged.putIfAbsent(target.getUniqueId(), target);
             }
         }
         return result;
+    }
+
+    private static final class PingContext {
+        private final Map<UUID, Player> pinged = new LinkedHashMap<>();
+        private @UnknownNullability Map<String, Player> lowercaseNameIndex;
+
+        private @UnknownNullability Player resolve(String key) {
+            Player player = Bukkit.getPlayerExact(key);
+            if (player != null) {
+                return player;
+            }
+            Map<String, Player> index = lowercaseNameIndex;
+            if (index == null) {
+                index = new HashMap<>();
+                for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+                    index.putIfAbsent(onlinePlayer.getName().toLowerCase(Locale.ROOT), onlinePlayer);
+                }
+                lowercaseNameIndex = index;
+            }
+            return index.get(key.toLowerCase(Locale.ROOT));
+        }
     }
 }

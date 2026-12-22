@@ -51,7 +51,7 @@ public interface MessageMessaging {
     }
 
     static @NonNull String serializeMessage(@NonNull Component message) {
-        return JSON_MESSAGE_PREFIX + GsonComponentSerializer.gson().serialize(message);
+        return JSON_MESSAGE_PREFIX + gson.serialize(message);
     }
 
     GsonComponentSerializer gson = GsonComponentSerializer.gson();

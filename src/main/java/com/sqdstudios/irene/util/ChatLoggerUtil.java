@@ -7,12 +7,22 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.plugin.Plugin;
 
+import java.io.BufferedWriter;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
-import java.util.concurrent.*;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -20,27 +30,31 @@ import java.util.zip.ZipOutputStream;
 public class ChatLoggerUtil implements ConfigReloadable {
 
     private static final PlainTextComponentSerializer PLAIN_TEXT_COMPONENT_SERIALIZER = PlainTextComponentSerializer.plainText();
+    private static final int MAX_QUEUE_SIZE = 16384;
+    private static final int MAX_BATCH_SIZE = 256;
 
     private static final ExecutorService IO_EXECUTOR =
             Executors.newVirtualThreadPerTaskExecutor();
 
-    private final ExecutorService writer = Executors.newSingleThreadExecutor(r -> {
-        Thread t = new Thread(r, getClass().toString());
-        t.setDaemon(true);
-        return t;
-    });
-
+    private final BlockingQueue<LogEntry> queue = new LinkedBlockingQueue<>(MAX_QUEUE_SIZE);
+    private final AtomicLong droppedEntries = new AtomicLong();
     private final Plugin plugin;
+    private final Thread writerThread;
 
     private volatile Path file;
-
     private volatile boolean isEnabled;
+    private volatile boolean accepting = true;
+    private volatile boolean shutdown;
 
     public ChatLoggerUtil(Plugin plugin) {
         this.plugin = plugin;
         this.isEnabled = plugin.getConfig().getBoolean("logging");
 
         createFile();
+
+        this.writerThread = new Thread(this::writerLoop, getClass().getSimpleName() + "-writer");
+        this.writerThread.setDaemon(true);
+        this.writerThread.start();
     }
 
     public void reload() {
@@ -96,51 +110,110 @@ public class ChatLoggerUtil implements ConfigReloadable {
         }
     }
 
-    private void append(String format, Component fullMessage) {
-        if (!isEnabled) {
-            return;
-        }
-
-        Path current = file;
-        if (current == null) {
-            return;
-        }
-
-        String line = String.format(
-                format,
-                Instant.now(),
-                PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(fullMessage)
-        );
-
+    private void writerLoop() {
+        BufferedWriter writer = null;
+        List<LogEntry> batch = new ArrayList<>(MAX_BATCH_SIZE);
         try {
-            writer.execute(() -> {
+            while (true) {
+                LogEntry first;
                 try {
-                    Files.writeString(
-                            current, line,
-                            StandardOpenOption.CREATE, StandardOpenOption.APPEND
-                    );
+                    first = queue.poll(250, TimeUnit.MILLISECONDS);
+                } catch (InterruptedException e) {
+                    if (shutdown && queue.isEmpty()) {
+                        break;
+                    }
+                    continue;
+                }
+                if (first == null) {
+                    if (shutdown && queue.isEmpty()) {
+                        break;
+                    }
+                    continue;
+                }
+
+                batch.clear();
+                batch.add(first);
+                queue.drainTo(batch, MAX_BATCH_SIZE - 1);
+
+                Path current = file;
+                if (current == null) {
+                    continue;
+                }
+
+                try {
+                    if (writer == null) {
+                        writer = Files.newBufferedWriter(
+                                current,
+                                StandardCharsets.UTF_8,
+                                StandardOpenOption.CREATE,
+                                StandardOpenOption.APPEND
+                        );
+                    }
+                    for (LogEntry entry : batch) {
+                        writer.write(formatLine(entry));
+                    }
+                    writer.flush();
                 } catch (Exception e) {
+                    closeQuietly(writer);
+                    writer = null;
                     LoggerUtil.log(LogType.WARNING, "Failed to write chat log: " + e.getMessage());
                 }
-            });
-        } catch (RejectedExecutionException ignored) {
-            // The plugin is shutting down.
+            }
+        } finally {
+            closeQuietly(writer);
+        }
+    }
+
+    private static String formatLine(LogEntry entry) {
+        String format = entry.remote() ? "[REMOTE] [%s] - %s\n" : "[%s] - %s\n";
+        return String.format(
+                format,
+                entry.timestamp(),
+                PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(entry.message())
+        );
+    }
+
+    private static void closeQuietly(BufferedWriter writer) {
+        if (writer == null) {
+            return;
+        }
+        try {
+            writer.close();
+        } catch (IOException ignored) {
+        }
+    }
+
+    private void append(boolean remote, Component fullMessage) {
+        if (!isEnabled || !accepting) {
+            return;
+        }
+
+        if (file == null) {
+            return;
+        }
+
+        if (!queue.offer(new LogEntry(remote, Instant.now(), fullMessage))) {
+            long dropped = droppedEntries.incrementAndGet();
+            if ((dropped & (dropped - 1)) == 0) {
+                LoggerUtil.log(LogType.WARNING, "Chat log queue is full; dropped " + dropped + " log entries.");
+            }
         }
     }
 
     public void remote(Component fullMessage) {
-        append("[REMOTE] [%s] - %s\n", fullMessage);
+        append(true, fullMessage);
     }
 
     public void normal(Component fullMessage) {
-        append("[%s] - %s\n", fullMessage);
+        append(false, fullMessage);
     }
 
     public void close() {
-        writer.shutdown();
+        accepting = false;
+        shutdown = true;
+        writerThread.interrupt();
         try {
-            // noinspection all
-            writer.awaitTermination(5, TimeUnit.SECONDS);
+            writerThread.join(5000);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }
@@ -149,5 +222,8 @@ public class ChatLoggerUtil implements ConfigReloadable {
         if (current != null) {
             zip(current);
         }
+    }
+
+    private record LogEntry(boolean remote, Instant timestamp, Component message) {
     }
 }

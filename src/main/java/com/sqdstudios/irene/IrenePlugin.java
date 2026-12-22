@@ -40,7 +40,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.plugin.ServicePriority;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -55,8 +55,8 @@ public class IrenePlugin extends SqdPlugin implements IreneApi {
     private ChannelManager channelManager;
     private CommandChannelManager commandChannelManager;
     private CommandManager commandManager;
-    private ChatSettings chatSettings;
-    private ChatFormatRegistry chatFormats;
+    private volatile ChatSettings chatSettings;
+    private volatile ChatFormatRegistry chatFormats;
     private YamlConfiguration broadcastConfig;
     private int broadcastEveryTicks;
     private volatile List<RepeatedBroadcast> broadcasts = List.of();
@@ -86,7 +86,7 @@ public class IrenePlugin extends SqdPlugin implements IreneApi {
         new DebugLogger(this);
         new LoggerUtil("<red>Irene</red>| ");
 
-        new UpdateUtil(this, "DuQIck1Y", "https://modrinth.com/plugin/irene#download", "<red>Irene</red>| The plugin has a new released version!<br>We recommend updating immediately <u><click:open_url:%url%>here</u></click>")
+        new UpdateUtil(this, "DuQIck1Y", "https://modrinth.com/plugin/irene#download", "<red>Irene</red>| The plugin has a new released version!<br>We recommend updating immediately <u><click:open_url:%url%>here</u>")
                 .versionCheck();
 
         registerConfigReloadable(channelManager);

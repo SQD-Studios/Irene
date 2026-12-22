@@ -4,10 +4,12 @@ import com.sqdstudios.irene.api.channel.ChannelService;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.jetbrains.annotations.UnknownNullability;
+import org.jspecify.annotations.NullMarked;
 
 /**
  * The IreneApi instance
  */
+@NullMarked
 public interface IreneApi {
     /**
      * Get the api singleton

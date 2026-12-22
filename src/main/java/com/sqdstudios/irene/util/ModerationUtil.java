@@ -12,17 +12,17 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.entity.Player;
-import org.jetbrains.annotations.NotNull;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.regex.PatternSyntaxException;
 
+@NullMarked
 public class ModerationUtil implements ConfigReloadable {
 
     private static final PlainTextComponentSerializer PLAIN_TEXT_COMPONENT_SERIALIZER = PlainTextComponentSerializer.plainText();
@@ -30,7 +30,7 @@ public class ModerationUtil implements ConfigReloadable {
     private static final Pattern UPPERCASE_PATTERN = Pattern.compile("\\p{Lu}+");
     private final IrenePlugin plugin;
     // Used for "spam protection". Keyed by UUID so quitting players do not leak.
-    private final Map<UUID, Instant> oldMessageTime = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> oldMessageTime = new ConcurrentHashMap<>();
     private final Map<UUID, List<String>> messageMap = new ConcurrentHashMap<>();
     /**
      * The prefix for all messages
@@ -91,6 +91,9 @@ public class ModerationUtil implements ConfigReloadable {
     }
 
     public ModerationResult moderateMessage(Player player, Component message) {
+        if (!isEnabled) {
+            return ModerationResult.PASS;
+        }
         return moderateMessage(player, PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(message));
     }
 
@@ -125,13 +128,12 @@ public class ModerationUtil implements ConfigReloadable {
         return true;
     }
 
-    public Component antiCapsLowercase(Component message) {
+    public Component antiCapsLowercase(Component message, String stringMessage) {
         if (!isEnabled) return message;
         CapsConfig caps = checks.caps;
         if (!caps.enabled || caps.block || caps.max < 0) return message;
 
-        String plainMessage = PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(message);
-        if (countCapitalLetters(plainMessage) <= caps.max) return message;
+        if (countCapitalLetters(stringMessage) <= caps.max) return message;
 
         return message.replaceText(builder -> builder
                 .match(UPPERCASE_PATTERN)
@@ -141,10 +143,9 @@ public class ModerationUtil implements ConfigReloadable {
 
     private boolean antiFlood(Player player, String message, FloodConfig flood) {
         if (!flood.enabled || flood.max <= 0) return false;
-        if (!hasRepeatedCharacters(message, flood.max)) return false;
-
         ActionConfig action = flood.action;
         if (action == null) return false;
+        if (!hasRepeatedCharacters(message, flood.max)) return false;
 
         action.type.punish(player, plugin, action.reason, action.duration);
         messagePlayer(player, action.message);
@@ -199,27 +200,29 @@ public class ModerationUtil implements ConfigReloadable {
     private boolean spam(Player player, String message, SpamConfig spamSection) {
         ActionConfig action = spamSection.action;
         if (action == null) return false;
+        if (spamSection.timeBetween <= 0 && spamSection.sameThreshold <= 0) return false;
 
         final UUID uuid = player.getUniqueId();
-        final Instant now = Instant.now();
+        final long nowMillis = System.currentTimeMillis();
 
         boolean spam = false;
 
-        Instant oldMessageInstant = oldMessageTime.put(uuid, now);
-        if (oldMessageInstant != null && spamSection.timeBetween > 0
-                && Duration.between(oldMessageInstant, now).getSeconds() < spamSection.timeBetween) {
+        Long oldMessageMillis = spamSection.timeBetween > 0 ? oldMessageTime.put(uuid, nowMillis) : null;
+        if (oldMessageMillis != null
+                && spamSection.timeBetween > 0
+                && nowMillis - oldMessageMillis < spamSection.timeBetween * 1000L) {
             action.type.punish(player, plugin, action.reason, action.duration);
             messagePlayer(player, action.tooQuickMessage);
             spam = action.block;
         }
 
         boolean tooSimilar = false;
-        List<String> messageList = messageMap.computeIfAbsent(
-                uuid, _ -> Collections.synchronizedList(new ArrayList<>())
-        );
+        if (spamSection.sameThreshold > 0) {
+            List<String> messageList = messageMap.computeIfAbsent(
+                    uuid, _ -> Collections.synchronizedList(new ArrayList<>())
+            );
 
-        synchronized (messageList) {
-            if (spamSection.sameThreshold > 0) {
+            synchronized (messageList) {
                 for (String previous : messageList) {
                     if (previous.equalsIgnoreCase(message)
                             || countCommonCharacters(previous, message) >= spamSection.sameThreshold) {
@@ -229,12 +232,12 @@ public class ModerationUtil implements ConfigReloadable {
                         break;
                     }
                 }
-            }
 
-            if (messageList.size() >= spamSection.clearAfter) {
-                messageList.clear();
+                if (messageList.size() >= spamSection.clearAfter) {
+                    messageList.clear();
+                }
+                messageList.add(message);
             }
-            messageList.add(message);
         }
 
         return spam || tooSimilar;
@@ -245,16 +248,15 @@ public class ModerationUtil implements ConfigReloadable {
         return worldFilter(player, message, null);
     }
 
-    private boolean worldFilter(Player player, String message, @Nullable java.util.function.Predicate<WordFilter> selector) {
+    private boolean worldFilter(Player player, String message, @Nullable Predicate<WordFilter> selector) {
         if (!isEnabled) return false;
 
         for (WordFilter filter : wordFilters) {
             if (selector != null && !selector.test(filter)) continue;
-            if (!filter.pattern.matcher(message).find()) continue;
-            if (isExcluded(filter, message)) continue;
-
             ActionConfig action = filter.action;
             if (action == null) continue;
+            if (!filter.pattern.matcher(message).find()) continue;
+            if (isExcluded(filter, message)) continue;
 
             messagePlayer(player, action.message);
             action.type.punish(player, plugin, action.reason, action.duration);
@@ -263,14 +265,13 @@ public class ModerationUtil implements ConfigReloadable {
         return false;
     }
 
-    public Component censorWordFilter(Component message) {
+    public Component censorWordFilter(Component message, String stringMessage) {
         if (!isEnabled) return message;
         if (!censorEnabled) return message;
 
         List<WordFilter> filters = wordFilters;
         if (filters.isEmpty()) return message;
 
-        String stringMessage = PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(message);
         Component result = message;
         String censorCharacter = censorChar;
 
@@ -296,16 +297,25 @@ public class ModerationUtil implements ConfigReloadable {
     }
 
     private int countCommonCharacters(String s1, String s2) {
-        int[] count1 = new int[256];
-        int[] count2 = new int[256];
-        for (char c : s1.toLowerCase(Locale.ROOT).toCharArray()) if (c < 256) count1[c]++;
-        for (char c : s2.toLowerCase(Locale.ROOT).toCharArray()) if (c < 256) count2[c]++;
+        String a = s1.toLowerCase(Locale.ROOT);
+        String b = s2.toLowerCase(Locale.ROOT);
+        int[] counts = new int[256];
+        for (int i = 0; i < a.length(); i++) {
+            char c = a.charAt(i);
+            if (c < 256) counts[c]++;
+        }
         int common = 0;
-        for (int i = 0; i < 256; i++) common += Math.min(count1[i], count2[i]);
+        for (int i = 0; i < b.length(); i++) {
+            char c = b.charAt(i);
+            if (c < 256 && counts[c] > 0) {
+                counts[c]--;
+                common++;
+            }
+        }
         return common;
     }
 
-    private void messagePlayer(@NotNull Player player, @Nullable String message) {
+    private void messagePlayer(Player player, @Nullable String message) {
         if (message == null || message.isEmpty()) return;
         player.sendMessage(messagePrefix.append(ColorUtil.parse(message)));
     }
@@ -313,7 +323,7 @@ public class ModerationUtil implements ConfigReloadable {
     /**
      * Clears the per-player spam state on quit.
      */
-    public void cleanup(@NotNull UUID uuid) {
+    public void cleanup(UUID uuid) {
         oldMessageTime.remove(uuid);
         messageMap.remove(uuid);
     }
@@ -500,7 +510,7 @@ public class ModerationUtil implements ConfigReloadable {
         return List.copyOf(filters);
     }
 
-    private List<Pattern> compileAll(List<String> rawPatterns) {
+    private List<Pattern> compileAll(@Nullable List<String> rawPatterns) {
         if (rawPatterns == null || rawPatterns.isEmpty()) return List.of();
 
         List<Pattern> patterns = new ArrayList<>(rawPatterns.size());

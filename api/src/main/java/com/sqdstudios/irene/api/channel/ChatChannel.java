@@ -4,7 +4,7 @@ import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.jetbrains.annotations.ApiStatus;
-import org.jspecify.annotations.NonNull;
+import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
 
 import java.util.Objects;
@@ -14,13 +14,14 @@ import java.util.function.Predicate;
 /**
  * An interface for creating Chat Channels
  */
+@NullMarked
 public interface ChatChannel {
     /**
      * The channel name as a string
      *
      * @return the name
      */
-    @NonNull String name();
+    String name();
 
     /**
      * If it should be the separate command from e.g., {@code /channel}.
@@ -36,7 +37,7 @@ public interface ChatChannel {
      *
      * @return the set command
      */
-    @NonNull String setCommand();
+    String setCommand();
 
     /**
      * Gets the display name as the component Can be null
@@ -52,7 +53,7 @@ public interface ChatChannel {
      *
      * @return A {@link BiPredicate<Player, Audience>} where the {@link Player} is the sender and the {@link Audience} is the viewer
      */
-    @NonNull BiPredicate<@Nullable Player, @NonNull Audience> canAudienceSee();
+    BiPredicate<@Nullable Player, Audience> canAudienceSee();
 
     /**
      * For MessageMessaging, where players can be in different servers but in the same channel it should still be able to see the messages
@@ -62,7 +63,7 @@ public interface ChatChannel {
      * @param audienceChannel the channel the viewer is currently in, if any
      * @return {@code true} if the audience can see the message
      */
-    default boolean canAudienceSee(@Nullable Player sender, @NonNull Audience audience, @Nullable ChatChannel audienceChannel) {
+    default boolean canAudienceSee(@Nullable Player sender, Audience audience, @Nullable ChatChannel audienceChannel) {
         if (!(audience instanceof Player)) {
             return true;
         }
@@ -77,14 +78,14 @@ public interface ChatChannel {
      *
      * @return the predicate
      */
-    @NonNull Predicate<Player> canPlayerSend();
+    Predicate<Player> canPlayerSend();
 
     /**
      * The message sent to a player when they enter this channel.
      *
      * @return the message
      */
-    @NonNull Component enterMessage();
+    Component enterMessage();
 
     /**
      * Is it enabled?
@@ -98,7 +99,7 @@ public interface ChatChannel {
      *
      * @return the display name
      */
-    default @NonNull Component displayName() {
+    default Component displayName() {
         return Objects.requireNonNullElseGet(trulySetDisplayName(), () -> Component.text(name()));
     }
 }

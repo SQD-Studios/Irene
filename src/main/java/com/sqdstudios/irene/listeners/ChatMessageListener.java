@@ -19,6 +19,7 @@ import io.papermc.paper.event.player.AsyncChatDecorateEvent;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.ChatEvent;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
@@ -27,9 +28,10 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerChatEvent;
 import org.bukkit.plugin.RegisteredListener;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.Nullable;
 
-import java.lang.reflect.Method;
+import java.util.Set;
+import java.util.UUID;
 
 /**
  * Listeners for handling incoming chat messages, replacing the renderer as needed.
@@ -55,16 +57,18 @@ public class ChatMessageListener implements Listener {
         this.logger = logger;
         this.channelManager = channelManager;
 
-        DebugLogger.log(LogType.INFO, "Debug mode enabled, printing registered listeners for chat events and chat decoration events.");
-        printListeners(AsyncChatEvent.class);
-        // noinspection deprecation
-        printListeners(ChatEvent.class);
-        // noinspection deprecation
-        printListeners(PlayerChatEvent.class);
-        // noinspection deprecation
-        printListeners(AsyncPlayerChatEvent.class);
-        // noinspection UnstableApiUsage
-        printListeners(AsyncChatDecorateEvent.class);
+        if (DebugLogger.isDebugEnabled()) {
+            DebugLogger.log(LogType.INFO, "Debug mode enabled, printing registered listeners for chat events and chat decoration events.");
+            printListeners(AsyncChatEvent.class, AsyncChatEvent.getHandlerList());
+            // noinspection deprecation
+            printListeners(ChatEvent.class, ChatEvent.getHandlerList());
+            // noinspection deprecation
+            printListeners(PlayerChatEvent.class, PlayerChatEvent.getHandlerList());
+            // noinspection deprecation
+            printListeners(AsyncPlayerChatEvent.class, AsyncPlayerChatEvent.getHandlerList());
+            // noinspection UnstableApiUsage
+            printListeners(AsyncChatDecorateEvent.class, AsyncChatDecorateEvent.getHandlerList());
+        }
 
         // Allow people to change the event priority via config - so they can fix overriding issues themselves (if necessary)
         final EventPriority priority = switch (plugin.getConfig().getString("priority", "NORMAL").toUpperCase()) {
@@ -121,18 +125,29 @@ public class ChatMessageListener implements Listener {
         }
 
         ChatChannel channel = channelManager.getChannel(player);
-        event.viewers().removeIf(viewer -> {
-            if (viewer instanceof Player viewerPlayer) {
-                if (commandManager.getIgnoredUuids(viewerPlayer).contains(player.getUniqueId())) {
-                    return true;
-                }
-
-                if (channel != null) {
-                    return !channel.canAudienceSee(player, viewer, channelManager.getChannel(viewerPlayer));
+        Set<UUID> ignorers = commandManager.getIgnorers(player.getUniqueId());
+        if (channelManager.canSkipAudienceFiltering(channel)) {
+            // Every viewer can see this channel; only viewers ignoring the sender need removing.
+            if (!ignorers.isEmpty()) {
+                for (UUID ignorerUuid : ignorers) {
+                    Player viewer = Bukkit.getPlayer(ignorerUuid);
+                    if (viewer != null) {
+                        event.viewers().remove(viewer);
+                    }
                 }
             }
-            return false;
-        });
+        } else {
+            boolean hasIgnorers = !ignorers.isEmpty();
+            event.viewers().removeIf(viewer -> {
+                if (!(viewer instanceof Player viewerPlayer)) {
+                    return false;
+                }
+                if (hasIgnorers && ignorers.contains(viewerPlayer.getUniqueId())) {
+                    return true;
+                }
+                return !channel.canAudienceSee(player, viewer, channelManager.getChannel(viewerPlayer));
+            });
+        }
 
         IreneChatRenderer renderer = new IreneChatRenderer(plugin, luckPermsUtil, chatUtil, event.signedMessage(), moderationUtil, true);
         Component renderedNoViewer = renderer.render(player, originalMessage);
@@ -146,27 +161,18 @@ public class ChatMessageListener implements Listener {
         logger.normal(message);
     }
 
-    private void printListeners(Class<? extends Event> eventClass) {
-        try {
-            // Every Event has a public static HandlerList getHandlerList()
-            Method getHandlerListMethod = eventClass.getMethod("getHandlerList");
-            HandlerList handlerList = (HandlerList) getHandlerListMethod.invoke(null);
+    private void printListeners(Class<? extends Event> eventClass, HandlerList handlerList) {
+        if (handlerList.getRegisteredListeners().length == 0) {
+            DebugLogger.log(LogType.INFO, "No listeners registered for event: " + eventClass.getSimpleName());
+            return;
+        }
 
-            if (handlerList.getRegisteredListeners().length == 0) {
-                DebugLogger.log(LogType.INFO, "No listeners registered for event: " + eventClass.getSimpleName());
-                return;
-            }
-
-            for (RegisteredListener registered : handlerList.getRegisteredListeners()) {
-                Object listenerInstance = registered.getListener();
-                Class<?> listenerClass = listenerInstance.getClass();
-                String pluginName = registered.getPlugin().getName();
-                EventPriority priority = registered.getPriority();
-                DebugLogger.log(LogType.INFO, "Listener: " + listenerClass.getName() + ", Plugin: " + pluginName + ", Priority: " + priority.name());
-            }
-
-        } catch (Exception e) {
-            e.printStackTrace();
+        for (RegisteredListener registered : handlerList.getRegisteredListeners()) {
+            Object listenerInstance = registered.getListener();
+            Class<?> listenerClass = listenerInstance.getClass();
+            String pluginName = registered.getPlugin().getName();
+            EventPriority priority = registered.getPriority();
+            DebugLogger.log(LogType.INFO, "Listener: " + listenerClass.getName() + ", Plugin: " + pluginName + ", Priority: " + priority.name());
         }
     }
 }

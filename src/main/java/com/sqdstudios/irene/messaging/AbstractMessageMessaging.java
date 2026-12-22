@@ -286,6 +286,10 @@ abstract class AbstractMessageMessaging implements MessageMessaging {
     }
 
     private @Nullable OfflinePlayer toOfflinePlayer(@NonNull NetworkPlayer networkPlayer) {
+        OfflinePlayer cached = networkPlayer.resolved;
+        if (cached != null) {
+            return cached;
+        }
         UUID uuid = networkPlayer.uuid();
         String name = networkPlayer.name();
 
@@ -296,14 +300,37 @@ abstract class AbstractMessageMessaging implements MessageMessaging {
         }
 
         if (name == null || name.isEmpty()) {
-            return delegate != null && delegate.getName() != null ? delegate : null;
+            if (delegate != null && delegate.getName() != null) {
+                networkPlayer.resolved = delegate;
+                return delegate;
+            }
+            return null;
         }
         if (delegate != null && name.equals(delegate.getName())) {
+            networkPlayer.resolved = delegate;
             return delegate;
         }
-        return createRemoteOfflinePlayer(uuid, name, delegate);
+        OfflinePlayer proxy = createRemoteOfflinePlayer(uuid, name, delegate);
+        networkPlayer.resolved = proxy;
+        return proxy;
     }
 
-    private record NetworkPlayer(UUID uuid, String name) {
+    private static final class NetworkPlayer {
+        private final UUID uuid;
+        private final String name;
+        private volatile @Nullable OfflinePlayer resolved;
+
+        private NetworkPlayer(UUID uuid, String name) {
+            this.uuid = uuid;
+            this.name = name;
+        }
+
+        private UUID uuid() {
+            return uuid;
+        }
+
+        private String name() {
+            return name;
+        }
     }
 }

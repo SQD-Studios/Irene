@@ -5,11 +5,9 @@ import com.sqdstudios.irene.model.ChatSettings;
 import com.sqdstudios.irene.util.ChatUtil;
 import com.sqdstudios.irene.util.LuckPermsUtil;
 import com.sqdstudios.irene.util.ModerationUtil;
-import com.sqdstudios.sqdlib.paper.util.ColorUtil;
 import com.sqdstudios.sqdlib.paper.util.LoggerUtil;
 import com.sqdstudios.sqdlib.util.log.LogType;
 import io.papermc.paper.chat.ChatRenderer;
-import me.clip.placeholderapi.PlaceholderAPI;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.chat.SignedMessage;
 import net.kyori.adventure.text.Component;
@@ -19,14 +17,12 @@ import org.bukkit.entity.Player;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 
 public class IreneChatRenderer implements ChatRenderer {
-
-    private static final boolean IS_PAPI_ENABLED = Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI");
 
     private final IrenePlugin plugin;
     private final LuckPermsUtil luckPermsUtil;
@@ -74,29 +70,31 @@ public class IreneChatRenderer implements ChatRenderer {
             return ChatRenderer.defaultRenderer().render(source, source.displayName(), message, Bukkit.getConsoleSender());
         }
 
-        if (IS_PAPI_ENABLED) {
-            stringFormat = PlaceholderAPI.setPlaceholders(source, stringFormat);
-        }
-
-        final Map<String, String> placeholders = new HashMap<>();
+        final Map<String, String> placeholders = new LinkedHashMap<>(8);
         placeholders.put("prefix", Objects.requireNonNullElse(metaData.getPrefix(), ""));
         placeholders.put("suffix", Objects.requireNonNullElse(metaData.getSuffix(), ""));
         placeholders.put("name", source.getName());
         placeholders.put("group", primaryGroup);
 
         // Find meta tag references %meta-key% and replace them with their values
-        for (Map.Entry<String, List<String>> meta : metaData.getMeta().entrySet()) {
-            List<String> values = meta.getValue();
-            if (values.isEmpty()) {
-                continue;
+        if (stringFormat.indexOf('%') >= 0) {
+            for (Map.Entry<String, List<String>> meta : metaData.getMeta().entrySet()) {
+                List<String> values = meta.getValue();
+                if (values.isEmpty()) {
+                    continue;
+                }
+                String key = meta.getKey();
+                if (stringFormat.indexOf('%' + key + '%') < 0 && stringFormat.indexOf("%%" + key + "%%") < 0) {
+                    continue;
+                }
+                // We only map the first value for each meta key
+                placeholders.put("%" + key + "%", values.getFirst());
             }
-            // We only map the first value for each meta key
-            placeholders.put("%" + meta.getKey() + "%", values.getFirst());
         }
 
         Component finalMessage = message;
         if (formats.enabled()) {
-            return ColorUtil.parse(source, stringFormat, placeholders).replaceText(builder -> {
+            return ChatFormatParser.parse(source, stringFormat, placeholders).replaceText(builder -> {
                 builder.matchLiteral("%message%");
                 builder.replacement(finalMessage);
             });
@@ -107,8 +105,9 @@ public class IreneChatRenderer implements ChatRenderer {
 
     @Override
     public @NonNull Component render(@NonNull Player source, @NonNull Component sourceDisplayName, @NonNull Component message, @NonNull Audience viewer) {
-        if (signature != null && shouldAddDeleteButton)
+        if (signature != null && shouldAddDeleteButton && chatUtil.isEnabled && source.equals(viewer)) {
             message = message.append(chatUtil.createDeleteButton(signature, source, viewer));
+        }
 
         return message;
     }

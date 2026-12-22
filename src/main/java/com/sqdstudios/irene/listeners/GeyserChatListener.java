@@ -13,8 +13,10 @@ import com.sqdstudios.irene.util.LuckPermsUtil;
 import com.sqdstudios.irene.util.ModerationUtil;
 import org.bukkit.Bukkit;
 import org.geysermc.floodgate.api.FloodgateApi;
-import org.jetbrains.annotations.Nullable;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
+@NullMarked
 public class GeyserChatListener extends ChatReportListener {
 
     private static final FloodgateApi api = FloodgateApi.getInstance();

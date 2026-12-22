@@ -9,7 +9,6 @@ import com.sqdstudios.sqdlib.paper.util.ColorUtil;
 import com.sqdstudios.sqdlib.paper.util.LoggerUtil;
 import com.sqdstudios.sqdlib.util.log.LogType;
 import io.papermc.paper.chat.ChatRenderer;
-import me.clip.placeholderapi.PlaceholderAPI;
 import net.kyori.adventure.text.Component;
 import net.luckperms.api.cacheddata.CachedMetaData;
 import net.luckperms.api.model.group.Group;
@@ -20,13 +19,12 @@ import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
-import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
 
 public class PreviewRenderer {
-    private static final boolean IS_PAPI_ENABLED = Bukkit.getPluginManager().isPluginEnabled("PlaceholderAPI");
     private final Plugin plugin;
     private final LuckPermsUtil luckPermsUtil;
     private final ChatUtil chatUtil;
@@ -58,13 +56,7 @@ public class PreviewRenderer {
             return message;
         }
 
-        if (IS_PAPI_ENABLED && source != null) {
-            String replacement = PlaceholderAPI.setPlaceholders(source, stringFormat);
-            replacement = PlaceholderAPI.setRelationalPlaceholders(source, source, replacement);
-            stringFormat = replacement;
-        }
-
-        final Map<String, String> placeholders = new HashMap<>();
+        final Map<String, String> placeholders = new LinkedHashMap<>(8);
         Group groupLp = luckPermsUtil.luckPerms().getGroupManager().getGroup(group);
 
         AtomicReference<String> prefix = new AtomicReference<>("");
@@ -97,13 +89,17 @@ public class PreviewRenderer {
                 if (values.isEmpty()) {
                     continue;
                 }
-                placeholders.put("%" + meta.getKey() + "%", values.getFirst());
+                String key = meta.getKey();
+                if (stringFormat.indexOf('%' + key + '%') < 0 && stringFormat.indexOf("%%" + key + "%%") < 0) {
+                    continue;
+                }
+                placeholders.put("%" + key + "%", values.getFirst());
             }
         }
 
         Component finalMessage = message;
         if (formats.enabled()) {
-            return ColorUtil.parse(source, stringFormat, placeholders).replaceText(builder -> {
+            return ChatFormatParser.parse(source, stringFormat, placeholders).replaceText(builder -> {
                 builder.matchLiteral("%message%");
                 builder.replacement(finalMessage);
             });

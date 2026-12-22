@@ -48,6 +48,11 @@ public class CustomChatChannel implements GenericChatChannel {
     }
 
     @Override
+    public boolean hasUnrestrictedVisibility() {
+        return true;
+    }
+
+    @Override
     public void reload(ConfigurationSection section) {
         this.config = section.getConfigurationSection("custom-channels." + key);
     }
