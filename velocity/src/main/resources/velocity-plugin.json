@@ -1,7 +1,7 @@
 {
   "id": "irene",
   "name": "Irene",
-  "version": "${description}",
+  "version": "${version}",
   "description": "${description}",
   "authors": [
     "SQD Studios"
