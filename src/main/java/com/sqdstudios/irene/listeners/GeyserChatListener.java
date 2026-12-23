@@ -15,6 +15,7 @@ import org.bukkit.Bukkit;
 import org.geysermc.floodgate.api.FloodgateApi;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
+import java.util.UUID;
 
 @NullMarked
 public class GeyserChatListener extends ChatReportListener {
