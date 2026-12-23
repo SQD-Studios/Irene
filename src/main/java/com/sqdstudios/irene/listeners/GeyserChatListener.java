@@ -33,7 +33,9 @@ public class GeyserChatListener extends ChatReportListener {
 
     @Override
     public void onPacketReceive(PacketReceiveEvent event) {
-        if (!api.isFloodgatePlayer(event.getUser().getUUID())) return;
+        UUID uuid = event.getUser().getUUID();
+        if (uuid == null) return;
+        if (!api.isFloodgatePlayer(uuid)) return;
         super.onPacketReceive(event);
     }
 }
