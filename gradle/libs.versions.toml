@@ -16,7 +16,7 @@ jnats = "2.27.0"
 rabbitmq = "5.38.0"
 
 shadow = "9.6.1"
-run-task = "3.1.0"
+run-task = "3.2.0"
 
 [libraries]
 faststats-bukkit = { module = "dev.faststats.metrics:bukkit", version.ref = "faststats" }
