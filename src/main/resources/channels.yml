@@ -28,6 +28,24 @@ local:
   # The permission the player needs
   permission: "" # If empty, it skips it
 
+  # Optional per-channel moderation overrides. Any moderation.yml option can be
+  # overridden here; anything left out falls back to the default in moderation.yml.
+  # moderation:
+  #   checks:
+  #     anti-caps:
+  #       action:
+  #         action: NONE
+  #     anti-flood:
+  #       action:
+  #         block-message: false
+  #   word-filter:
+  #     links:
+  #       enabled: false
+  #       action:
+  #         action: KICK
+  #         duration: 2
+  #         reason: "No links in local chat"
+
 custom-channels:
   global:
     enabled: true

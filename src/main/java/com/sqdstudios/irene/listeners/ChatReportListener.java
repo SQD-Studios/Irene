@@ -80,14 +80,15 @@ public class ChatReportListener implements PacketListener {
     }
 
     private void handle(Player player, String message) {
+        ChatChannel channel = channelManager != null ? channelManager.getChannel(player) : null;
         // A renderer per message avoids the signature race when multiple players chat concurrently.
-        IreneChatRenderer renderer = new IreneChatRenderer(plugin, luckPermsUtil, chatUtil, null, moderationUtil, true);
+        IreneChatRenderer renderer = new IreneChatRenderer(plugin, luckPermsUtil, chatUtil, null, moderationUtil, true, channel);
 
         Component renderedOnce = renderer.render(player, Component.text(message));
         FakeSignedMessage baseMessage = new FakeSignedMessage(renderedOnce, message, player);
         renderer.setSignature(baseMessage);
 
-        ModerationResult moderationResult = moderationUtil.moderateMessage(player, message);
+        ModerationResult moderationResult = moderationUtil.moderateMessage(player, message, channel);
         IreneChatEvent ireneChatEvent = new IreneChatEvent(Component.text(message), player, moderationResult);
         ireneChatEvent.callEvent();
 
@@ -107,7 +108,6 @@ public class ChatReportListener implements PacketListener {
             return;
         }
 
-        ChatChannel channel = channelManager != null ? channelManager.getChannel(player) : null;
         if (messageMessaging != null) {
             messageMessaging.sendMessage(renderedOnce, player.getUniqueId(), channel != null ? channel.name() : null);
         }

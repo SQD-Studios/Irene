@@ -1,6 +1,15 @@
 moderation:
   enabled: true
 
+  # Progressive moderation escalates a player's punishment as they keep triggering
+  # the same check. Every check below (including word-filter entries) can define a
+  # "progressive" section. Its keys are regexes matched against the player's
+  # violation count for that check (the first violation is 1, the second is 2, ...).
+  # The first matching entry overrides the check's action and/or values; anything
+  # left out keeps the value from the check itself.
+  progressive:
+    enabled: true
+
   # This mostly applies to word filter
   # Warning! Players can still see the original message so it's kinda useless
   censor: # If you don't want to block the messages, you can censor them
@@ -29,6 +38,23 @@ moderation:
         action: MUTE # Available: mute, kick, ban or anything else to disable it
         duration: 1 # -1 makes it permanent. It's in hours. It only works when the action block above is configured correctly
         reason: ""
+      progressive:
+        # Keys are regexes matched against the violation count for this word filter.
+        # Example:
+        #"1":
+        #  action:
+        #    action: none
+        #"[2-4]":
+        #  action:
+        #    action: MUTE
+        #    duration: 1
+        #"[5-9]":
+        #  action:
+        #    action: KICK
+        #"[1-9][0-9]+":
+        #  action:
+        #    action: BAN
+        #    duration: -1
 
   # Moderation applied to private messages (/msg and /r).
   # Selectable checks: word-filter entries defined above (e.g. links), anti-caps, anti-flood
@@ -54,6 +80,25 @@ moderation:
         action: none # Available: mute, kick, ban or anything else to disable it
         duration: 1 # -1 makes it permanent. It's in hours. It only works when the action block above is configured correctly
         reason: ""
+      progressive:
+        # Keys are regexes matched against the violation count for this check.
+        # Built-in checks can also override their own values, e.g. max-capital-letters.
+        # Example:
+        #"1":
+        #  max-capital-letters: 10
+        #  block-message: false
+        #  action:
+        #    action: none
+        #"[2-4]":
+        #  max-capital-letters: 8
+        #  action:
+        #    action: MUTE
+        #    duration: 1
+        #"[5-9]":
+        #  max-capital-letters: 5
+        #  block-message: true
+        #  action:
+        #    action: KICK
     anti-flood:
       enabled: true
       max-repeated-characters: 5 # Messages with more consecutive identical characters than this will be blocked
@@ -65,6 +110,12 @@ moderation:
         action: none # Available: mute, kick, ban or anything else to disable it
         duration: 1 # -1 makes it permanent. It's in hours. It only works when the action block above is configured correctly
         reason: ""
+      progressive:
+        #"[2-4]":
+        #  max-repeated-characters: 4
+        #  action:
+        #    action: MUTE
+        #    duration: 1
     limited-length:
       length: -1 # -1 to disable
       action:
@@ -75,6 +126,12 @@ moderation:
         action: MUTE # Available: mute, kick, ban or anything else to disable it
         duration: 1 # -1 makes it permanent. It's in hours. It only works when the action block above is configured correctly
         reason: ""
+      progressive:
+        #"[2-4]":
+        #  length: 150
+        #  action:
+        #    action: MUTE
+        #    duration: 1
     spam:
       how-many-same-characters-to-flag: -1 # -1 To disable
       time-between-message: 1 # How much should one wait to be able to chat again. -1 to disable
@@ -89,3 +146,9 @@ moderation:
         action: none # Available: mute, kick, ban or anything else to disable it
         duration: 1 # -1 makes it permanent. It's in hours. It only works when the action block above is configured correctly
         reason: ""
+      progressive:
+        #"[2-4]":
+        #  time-between-message: 1
+        #  action:
+        #    action: MUTE
+        #    duration: 1

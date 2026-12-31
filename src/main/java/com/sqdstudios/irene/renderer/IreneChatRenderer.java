@@ -1,6 +1,7 @@
 package com.sqdstudios.irene.renderer;
 
 import com.sqdstudios.irene.IrenePlugin;
+import com.sqdstudios.irene.api.channel.ChatChannel;
 import com.sqdstudios.irene.model.ChatSettings;
 import com.sqdstudios.irene.util.ChatUtil;
 import com.sqdstudios.irene.util.LuckPermsUtil;
@@ -29,17 +30,25 @@ public class IreneChatRenderer implements ChatRenderer {
     private final ChatUtil chatUtil;
     private final ModerationUtil moderationUtil;
     private final boolean shouldAddDeleteButton;
+    private final @Nullable ChatChannel channel;
     private @Nullable SignedMessage signature;
 
     public IreneChatRenderer(IrenePlugin plugin, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil,
                              @Nullable SignedMessage signature, ModerationUtil moderationUtil,
                              boolean shouldAddDeleteButton) {
+        this(plugin, luckPermsUtil, chatUtil, signature, moderationUtil, shouldAddDeleteButton, null);
+    }
+
+    public IreneChatRenderer(IrenePlugin plugin, LuckPermsUtil luckPermsUtil, ChatUtil chatUtil,
+                             @Nullable SignedMessage signature, ModerationUtil moderationUtil,
+                             boolean shouldAddDeleteButton, @Nullable ChatChannel channel) {
         this.plugin = plugin;
         this.luckPermsUtil = luckPermsUtil;
         this.chatUtil = chatUtil;
         this.signature = signature;
         this.moderationUtil = moderationUtil;
         this.shouldAddDeleteButton = shouldAddDeleteButton;
+        this.channel = channel;
     }
 
     public void setSignature(@Nullable SignedMessage signature) {
@@ -55,7 +64,7 @@ public class IreneChatRenderer implements ChatRenderer {
         final ChatSettings settings = plugin.chatSettings();
         final ChatFormatRegistry formats = plugin.chatFormats();
 
-        message = ChatMessageProcessor.process(message, source, settings, chatUtil, moderationUtil);
+        message = ChatMessageProcessor.process(message, source, settings, chatUtil, moderationUtil, channel);
 
         final CachedMetaData metaData = luckPermsUtil.getCachedMetaData(source);
         final String primaryGroup = metaData.getPrimaryGroup();

@@ -101,7 +101,8 @@ public class ChatMessageListener implements Listener {
         Component originalMessage = event.originalMessage();
         Component message = event.message();
 
-        ModerationResult moderationResult = moderationUtil.moderateMessage(player, originalMessage);
+        ChatChannel channel = channelManager.getChannel(player);
+        ModerationResult moderationResult = moderationUtil.moderateMessage(player, originalMessage, channel);
         IreneChatEvent ireneChatEvent = new IreneChatEvent(originalMessage, player, moderationResult);
         ireneChatEvent.callEvent();
 
@@ -124,7 +125,6 @@ public class ChatMessageListener implements Listener {
             return;
         }
 
-        ChatChannel channel = channelManager.getChannel(player);
         Set<UUID> ignorers = commandManager.getIgnorers(player.getUniqueId());
         if (channelManager.canSkipAudienceFiltering(channel)) {
             // Every viewer can see this channel; only viewers ignoring the sender need removing.
@@ -149,7 +149,7 @@ public class ChatMessageListener implements Listener {
             });
         }
 
-        IreneChatRenderer renderer = new IreneChatRenderer(plugin, luckPermsUtil, chatUtil, event.signedMessage(), moderationUtil, true);
+        IreneChatRenderer renderer = new IreneChatRenderer(plugin, luckPermsUtil, chatUtil, event.signedMessage(), moderationUtil, true, channel);
         Component renderedNoViewer = renderer.render(player, originalMessage);
         event.message(renderedNoViewer);
         if (chatUtil.isEnabled)

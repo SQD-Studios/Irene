@@ -2,6 +2,7 @@ package com.sqdstudios.irene.util;
 
 import com.google.common.base.Strings;
 import com.sqdstudios.irene.IrenePlugin;
+import com.sqdstudios.irene.api.channel.ChatChannel;
 import com.sqdstudios.irene.api.moderation.ModerationResult;
 import com.sqdstudios.irene.api.moderation.PunishType;
 import com.sqdstudios.sqdlib.paper.config.ConfigReloadable;
@@ -11,6 +12,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.NullMarked;
 import org.jspecify.annotations.Nullable;
@@ -32,18 +34,16 @@ public class ModerationUtil implements ConfigReloadable {
     // Used for "spam protection". Keyed by UUID so quitting players do not leak.
     private final Map<UUID, Long> oldMessageTime = new ConcurrentHashMap<>();
     private final Map<UUID, List<String>> messageMap = new ConcurrentHashMap<>();
+    // Per-player violation counters used by progressive moderation. In-memory on purpose,
+    // so they last for the server session even if a player reconnects.
+    private final Map<UUID, Map<String, Integer>> progressiveCounts = new ConcurrentHashMap<>();
     /**
      * The prefix for all messages
      */
     public volatile Component messagePrefix = Component.empty();
-    private volatile boolean isEnabled;
-    private volatile Checks checks = Checks.disabled();
+    private volatile Settings settings = Settings.disabled();
     private volatile PrivateMessagingConfig privateMessaging = PrivateMessagingConfig.disabled();
-    private volatile List<WordFilter> wordFilters = List.of();
-    private volatile boolean censorEnabled;
-    private volatile boolean censorMatchLength;
-    private volatile int censorCharLength = 4;
-    private volatile String censorChar = "*";
+    private volatile Map<String, Settings> channelSettings = Map.of();
 
     public ModerationUtil(IrenePlugin plugin) {
         this.plugin = plugin;
@@ -61,7 +61,8 @@ public class ModerationUtil implements ConfigReloadable {
     }
 
     public ModerationResult moderatePrivateMessage(Player player, String message) {
-        if (!isEnabled) {
+        Settings current = settings;
+        if (!current.enabled) {
             return ModerationResult.PASS;
         }
 
@@ -70,70 +71,90 @@ public class ModerationUtil implements ConfigReloadable {
             return ModerationResult.PASS;
         }
 
-        Checks current = checks;
-        if (privateConfig.antiCaps && antiCapsBlock(player, message, current.caps)) {
+        Checks checks = current.checks;
+        if (privateConfig.antiCaps && antiCapsBlock(player, message, checks.caps, current.messagePrefix, current.progressiveEnabled)) {
             return ModerationResult.FAIL;
         }
-        if (privateConfig.antiFlood && antiFlood(player, message, current.flood)) {
+        if (privateConfig.antiFlood && antiFlood(player, message, checks.flood, current.messagePrefix, current.progressiveEnabled)) {
             return ModerationResult.FAIL;
         }
-        if (privateConfig.limitedLength && limitedLength(player, message, current.length)) {
+        if (privateConfig.limitedLength && limitedLength(player, message, checks.length, current.messagePrefix, current.progressiveEnabled)) {
             return ModerationResult.FAIL;
         }
-        if (privateConfig.allWordFilters && worldFilter(player, message)) {
+        if (privateConfig.allWordFilters && worldFilter(player, message, current)) {
             return ModerationResult.FAIL;
         }
         if (!privateConfig.wordFilters.isEmpty()
-                && worldFilter(player, message, filter -> privateConfig.wordFilters.contains(filter.key.toLowerCase(Locale.ROOT)))) {
+                && worldFilter(player, message, current, filter -> privateConfig.wordFilters.contains(filter.key.toLowerCase(Locale.ROOT)))) {
             return ModerationResult.FAIL;
         }
         return ModerationResult.PASS;
     }
 
-    public ModerationResult moderateMessage(Player player, Component message) {
-        if (!isEnabled) {
-            return ModerationResult.PASS;
-        }
-        return moderateMessage(player, PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(message));
+    public ModerationResult moderateMessage(Player player, Component message, @Nullable ChatChannel channel) {
+        return moderateMessage(player, PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(message), channel);
     }
 
-    public ModerationResult moderateMessage(Player player, String message) {
-        if (!isEnabled) {
+    public ModerationResult moderateMessage(Player player, String message, @Nullable ChatChannel channel) {
+        Settings current = settingsFor(channel);
+        if (!current.enabled) {
             return ModerationResult.PASS;
         }
 
-        Checks current = checks;
-        boolean blocked = limitedLength(player, message, current.length)
-                || antiFlood(player, message, current.flood)
-                || antiCapsBlock(player, message, current.caps)
-                || spam(player, message, current.spam)
-                || worldFilter(player, message);
+        Checks checks = current.checks;
+        boolean blocked = limitedLength(player, message, checks.length, current.messagePrefix, current.progressiveEnabled)
+                || antiFlood(player, message, checks.flood, current.messagePrefix, current.progressiveEnabled)
+                || antiCapsBlock(player, message, checks.caps, current.messagePrefix, current.progressiveEnabled)
+                || spam(player, message, checks.spam, current.messagePrefix, current.progressiveEnabled)
+                || worldFilter(player, message, current);
 
         return blocked ? ModerationResult.FAIL : ModerationResult.PASS;
     }
 
-    private boolean antiCapsBlock(Player player, String message, CapsConfig caps) {
-        if (!caps.enabled || !caps.block || caps.max < 0) return false;
+    private boolean antiCapsBlock(Player player, String message, CapsConfig caps, Component prefix, boolean progressiveEnabled) {
+        if (!caps.enabled) return false;
+
+        String key = "checks.anti-caps";
+        int violationNumber = progressiveEnabled ? progressiveCount(player, key) + 1 : 0;
+        ProgressiveEntry progressive = progressiveEnabled ? findProgressive(caps.progressive, violationNumber) : null;
+        CapsConfig effective = resolveCaps(caps, progressive);
+
+        if (!effective.enabled || !effective.block || effective.max < 0) return false;
 
         int capitalLetters = countCapitalLetters(message);
-        if (capitalLetters <= caps.max) return false;
+        if (capitalLetters <= effective.max) return false;
 
-        ActionConfig action = caps.action;
+        ActionConfig action = effective.action;
         if (action == null) return false;
 
+        if (progressiveEnabled) recordProgressive(player, key);
         action.type.punish(player, plugin, action.reason, action.duration);
         if (action.message != null) {
-            player.sendMessage(ColorUtil.parse(null, messagePrefix + action.message, Map.of("a_size", caps.max, "p_size", capitalLetters)));
+            player.sendMessage(ColorUtil.parse(null, prefix + action.message, Map.of("a_size", effective.max, "p_size", capitalLetters)));
         }
         return true;
     }
 
-    public Component antiCapsLowercase(Component message, String stringMessage) {
-        if (!isEnabled) return message;
-        CapsConfig caps = checks.caps;
-        if (!caps.enabled || caps.block || caps.max < 0) return message;
+    public Component antiCapsLowercase(Component message, String stringMessage, @Nullable ChatChannel channel) {
+        return antiCapsLowercase(message, stringMessage, null, channel);
+    }
 
-        if (countCapitalLetters(stringMessage) <= caps.max) return message;
+    public Component antiCapsLowercase(Component message, String stringMessage, @Nullable Player player, @Nullable ChatChannel channel) {
+        Settings current = settingsFor(channel);
+        if (!current.enabled) return message;
+        CapsConfig caps = current.checks.caps;
+        if (!caps.enabled) return message;
+
+        String key = "checks.anti-caps";
+        boolean canProgress = current.progressiveEnabled && player != null;
+        int violationNumber = canProgress ? progressiveCount(player, key) + 1 : 0;
+        ProgressiveEntry progressive = canProgress ? findProgressive(caps.progressive, violationNumber) : null;
+        CapsConfig effective = resolveCaps(caps, progressive);
+
+        if (!effective.enabled || effective.block || effective.max < 0) return message;
+
+        if (countCapitalLetters(stringMessage) <= effective.max) return message;
+        if (canProgress) recordProgressive(player, key);
 
         return message.replaceText(builder -> builder
                 .match(UPPERCASE_PATTERN)
@@ -141,14 +162,22 @@ public class ModerationUtil implements ConfigReloadable {
                         componentBuilder.content(matchResult.group().toLowerCase(Locale.ROOT)).build()));
     }
 
-    private boolean antiFlood(Player player, String message, FloodConfig flood) {
-        if (!flood.enabled || flood.max <= 0) return false;
-        ActionConfig action = flood.action;
-        if (action == null) return false;
-        if (!hasRepeatedCharacters(message, flood.max)) return false;
+    private boolean antiFlood(Player player, String message, FloodConfig flood, Component prefix, boolean progressiveEnabled) {
+        if (!flood.enabled) return false;
 
+        String key = "checks.anti-flood";
+        int violationNumber = progressiveEnabled ? progressiveCount(player, key) + 1 : 0;
+        ProgressiveEntry progressive = progressiveEnabled ? findProgressive(flood.progressive, violationNumber) : null;
+        FloodConfig effective = resolveFlood(flood, progressive);
+
+        if (!effective.enabled || effective.max <= 0) return false;
+        ActionConfig action = effective.action;
+        if (action == null) return false;
+        if (!hasRepeatedCharacters(message, effective.max)) return false;
+
+        if (progressiveEnabled) recordProgressive(player, key);
         action.type.punish(player, plugin, action.reason, action.duration);
-        messagePlayer(player, action.message);
+        messagePlayer(player, action.message, prefix);
         return action.block;
     }
 
@@ -183,41 +212,53 @@ public class ModerationUtil implements ConfigReloadable {
         return false;
     }
 
-    private boolean limitedLength(Player player, String message, LengthConfig limitedLength) {
-        if (limitedLength.length < 0) return false;
-        if (message.length() <= limitedLength.length) return false;
+    private boolean limitedLength(Player player, String message, LengthConfig limitedLength, Component prefix, boolean progressiveEnabled) {
+        String key = "checks.limited-length";
+        int violationNumber = progressiveEnabled ? progressiveCount(player, key) + 1 : 0;
+        ProgressiveEntry progressive = progressiveEnabled ? findProgressive(limitedLength.progressive, violationNumber) : null;
+        LengthConfig effective = resolveLength(limitedLength, progressive);
 
-        ActionConfig action = limitedLength.action;
+        if (effective.length < 0) return false;
+        if (message.length() <= effective.length) return false;
+
+        ActionConfig action = effective.action;
         if (action == null) return false;
 
+        if (progressiveEnabled) recordProgressive(player, key);
         action.type.punish(player, plugin, action.reason, action.duration);
         if (action.message != null) {
-            player.sendMessage(ColorUtil.parse(null, messagePrefix + action.message, Map.of("a_size", limitedLength.length, "p_size", message.length())));
+            player.sendMessage(ColorUtil.parse(null, prefix + action.message, Map.of("a_size", effective.length, "p_size", message.length())));
         }
         return action.block;
     }
 
-    private boolean spam(Player player, String message, SpamConfig spamSection) {
-        ActionConfig action = spamSection.action;
+    private boolean spam(Player player, String message, SpamConfig spamSection, Component prefix, boolean progressiveEnabled) {
+        String key = "checks.spam";
+        int violationNumber = progressiveEnabled ? progressiveCount(player, key) + 1 : 0;
+        ProgressiveEntry progressive = progressiveEnabled ? findProgressive(spamSection.progressive, violationNumber) : null;
+        SpamConfig effective = resolveSpam(spamSection, progressive);
+
+        ActionConfig action = effective.action;
         if (action == null) return false;
-        if (spamSection.timeBetween <= 0 && spamSection.sameThreshold <= 0) return false;
+        if (effective.timeBetween <= 0 && effective.sameThreshold <= 0) return false;
 
         final UUID uuid = player.getUniqueId();
         final long nowMillis = System.currentTimeMillis();
 
         boolean spam = false;
+        boolean triggered = false;
 
-        Long oldMessageMillis = spamSection.timeBetween > 0 ? oldMessageTime.put(uuid, nowMillis) : null;
-        if (oldMessageMillis != null
-                && spamSection.timeBetween > 0
-                && nowMillis - oldMessageMillis < spamSection.timeBetween * 1000L) {
+        Long oldMessageMillis = effective.timeBetween > 0 ? oldMessageTime.put(uuid, nowMillis) : null;
+        if (oldMessageMillis != null && nowMillis - oldMessageMillis < effective.timeBetween * 1000L) {
+            triggered = true;
             action.type.punish(player, plugin, action.reason, action.duration);
-            messagePlayer(player, action.tooQuickMessage);
+            messagePlayer(player, action.tooQuickMessage, prefix);
             spam = action.block;
         }
 
         boolean tooSimilar = false;
-        if (spamSection.sameThreshold > 0) {
+        boolean similarTriggered = false;
+        if (effective.sameThreshold > 0) {
             List<String> messageList = messageMap.computeIfAbsent(
                     uuid, _ -> Collections.synchronizedList(new ArrayList<>())
             );
@@ -225,55 +266,71 @@ public class ModerationUtil implements ConfigReloadable {
             synchronized (messageList) {
                 for (String previous : messageList) {
                     if (previous.equalsIgnoreCase(message)
-                            || countCommonCharacters(previous, message) >= spamSection.sameThreshold) {
+                            || countCommonCharacters(previous, message) >= effective.sameThreshold) {
+                        similarTriggered = true;
                         tooSimilar = action.block;
                         action.type.punish(player, plugin, action.reason, action.duration);
-                        messagePlayer(player, action.tooSimilarMessage);
+                        messagePlayer(player, action.tooSimilarMessage, prefix);
                         break;
                     }
                 }
 
-                if (messageList.size() >= spamSection.clearAfter) {
+                if (messageList.size() >= effective.clearAfter) {
                     messageList.clear();
                 }
                 messageList.add(message);
             }
         }
 
+        if (progressiveEnabled && (triggered || similarTriggered)) {
+            recordProgressive(player, key);
+        }
+
         return spam || tooSimilar;
     }
 
-    @SuppressWarnings("all")
     public boolean worldFilter(Player player, String message) {
-        return worldFilter(player, message, null);
+        return worldFilter(player, message, settings);
     }
 
-    private boolean worldFilter(Player player, String message, @Nullable Predicate<WordFilter> selector) {
-        if (!isEnabled) return false;
+    private boolean worldFilter(Player player, String message, Settings current) {
+        return worldFilter(player, message, current, null);
+    }
 
-        for (WordFilter filter : wordFilters) {
+    private boolean worldFilter(Player player, String message, Settings current, @Nullable Predicate<WordFilter> selector) {
+        if (!current.enabled) return false;
+
+        for (WordFilter filter : current.wordFilters) {
             if (selector != null && !selector.test(filter)) continue;
-            ActionConfig action = filter.action;
-            if (action == null) continue;
             if (!filter.pattern.matcher(message).find()) continue;
             if (isExcluded(filter, message)) continue;
 
-            messagePlayer(player, action.message);
+            String key = "word-filter:" + filter.key.toLowerCase(Locale.ROOT);
+            int violationNumber = current.progressiveEnabled ? progressiveCount(player, key) + 1 : 0;
+            ProgressiveEntry progressive = current.progressiveEnabled
+                    ? findProgressive(filter.progressive, violationNumber)
+                    : null;
+            ActionConfig action = resolveAction(filter.action, progressive);
+            if (action == null) continue;
+
+            if (current.progressiveEnabled) recordProgressive(player, key);
+            messagePlayer(player, action.message, current.messagePrefix);
             action.type.punish(player, plugin, action.reason, action.duration);
             return action.block;
         }
         return false;
     }
 
-    public Component censorWordFilter(Component message, String stringMessage) {
-        if (!isEnabled) return message;
-        if (!censorEnabled) return message;
+    public Component censorWordFilter(Component message, String stringMessage, @Nullable ChatChannel channel) {
+        Settings current = settingsFor(channel);
+        if (!current.enabled) return message;
+        if (!current.censorEnabled) return message;
 
-        List<WordFilter> filters = wordFilters;
+        List<WordFilter> filters = current.wordFilters;
         if (filters.isEmpty()) return message;
 
         Component result = message;
-        String censorCharacter = censorChar;
+        String censorCharacter = current.censorChar;
 
         for (WordFilter filter : filters) {
             Matcher matcher = filter.pattern.matcher(stringMessage);
@@ -283,7 +340,7 @@ public class ModerationUtil implements ConfigReloadable {
             String matched = matcher.group();
             if (matched.isEmpty()) continue;
 
-            int length = censorMatchLength ? matched.length() : censorCharLength;
+            int length = current.censorMatchLength ? matched.length() : current.censorCharLength;
             if (length <= 0) continue;
 
             String replacement = Strings.repeat(censorCharacter, length);
@@ -315,9 +372,124 @@ public class ModerationUtil implements ConfigReloadable {
         return common;
     }
 
-    private void messagePlayer(Player player, @Nullable String message) {
+    private void messagePlayer(Player player, @Nullable String message, Component prefix) {
         if (message == null || message.isEmpty()) return;
-        player.sendMessage(messagePrefix.append(ColorUtil.parse(message)));
+        player.sendMessage(prefix.append(ColorUtil.parse(message)));
+    }
+
+    private Settings settingsFor(@Nullable ChatChannel channel) {
+        if (channel == null) return settings;
+        Settings channelSetting = channelSettings.get(channel.name());
+        if (channelSetting == null) {
+            channelSetting = channelSettings.get(channel.setCommand());
+        }
+        return channelSetting != null ? channelSetting : settings;
+    }
+
+    private int progressiveCount(Player player, String checkKey) {
+        Map<String, Integer> counts = progressiveCounts.get(player.getUniqueId());
+        return counts == null ? 0 : counts.getOrDefault(checkKey, 0);
+    }
+
+    private void recordProgressive(Player player, String checkKey) {
+        progressiveCounts.computeIfAbsent(player.getUniqueId(), _ -> new ConcurrentHashMap<>())
+                .merge(checkKey, 1, Integer::sum);
+    }
+
+    private @Nullable ProgressiveEntry findProgressive(List<ProgressiveEntry> progressive, int violationNumber) {
+        if (progressive.isEmpty()) return null;
+        String count = Integer.toString(violationNumber);
+        for (ProgressiveEntry entry : progressive) {
+            if (entry.pattern.matcher(count).matches()) {
+                return entry;
+            }
+        }
+        return null;
+    }
+
+    private CapsConfig resolveCaps(CapsConfig base, @Nullable ProgressiveEntry entry) {
+        if (entry == null) return base;
+        return new CapsConfig(
+                booleanValue(entry, "enabled", base.enabled),
+                booleanValue(entry, "block-message", base.block),
+                intValue(entry, "max-capital-letters", base.max),
+                resolveAction(base.action, entry),
+                base.progressive
+        );
+    }
+
+    private FloodConfig resolveFlood(FloodConfig base, @Nullable ProgressiveEntry entry) {
+        if (entry == null) return base;
+        return new FloodConfig(
+                booleanValue(entry, "enabled", base.enabled),
+                intValue(entry, "max-repeated-characters", base.max),
+                resolveAction(base.action, entry),
+                base.progressive
+        );
+    }
+
+    private LengthConfig resolveLength(LengthConfig base, @Nullable ProgressiveEntry entry) {
+        if (entry == null) return base;
+        return new LengthConfig(
+                intValue(entry, "length", base.length),
+                resolveAction(base.action, entry),
+                base.progressive
+        );
+    }
+
+    private SpamConfig resolveSpam(SpamConfig base, @Nullable ProgressiveEntry entry) {
+        if (entry == null) return base;
+        return new SpamConfig(
+                intValue(entry, "time-between-message", base.timeBetween),
+                intValue(entry, "how-many-same-characters-to-flag", base.sameThreshold),
+                intValue(entry, "clear-message-cache-after", base.clearAfter),
+                resolveAction(base.action, entry),
+                base.progressive
+        );
+    }
+
+    private @Nullable ActionConfig resolveAction(@Nullable ActionConfig base, @Nullable ProgressiveEntry entry) {
+        if (entry == null || entry.action == null) return base;
+        ActionPatch patch = entry.action;
+        if (base == null) {
+            return new ActionConfig(
+                    patch.type != null ? patch.type : PunishType.NONE,
+                    patch.reason,
+                    patch.duration != null ? patch.duration : 0,
+                    patch.block != null ? patch.block : true,
+                    patch.message,
+                    patch.tooQuickMessage,
+                    patch.tooSimilarMessage
+            );
+        }
+        return new ActionConfig(
+                patch.type != null ? patch.type : base.type,
+                patch.reason != null ? patch.reason : base.reason,
+                patch.duration != null ? patch.duration : base.duration,
+                patch.block != null ? patch.block : base.block,
+                patch.message != null ? patch.message : base.message,
+                patch.tooQuickMessage != null ? patch.tooQuickMessage : base.tooQuickMessage,
+                patch.tooSimilarMessage != null ? patch.tooSimilarMessage : base.tooSimilarMessage
+        );
+    }
+
+    private static int intValue(ProgressiveEntry entry, String key, int fallback) {
+        Object value = entry.values.get(key);
+        if (value instanceof Number number) return number.intValue();
+        if (value instanceof String string) {
+            try {
+                return Integer.parseInt(string.trim());
+            } catch (NumberFormatException ignored) {
+            }
+        }
+        return fallback;
+    }
+
+    private static boolean booleanValue(ProgressiveEntry entry, String key, boolean fallback) {
+        Object value = entry.values.get(key);
+        if (value instanceof Boolean bool) return bool;
+        if (value instanceof String string && !string.isBlank()) return Boolean.parseBoolean(string.trim());
+        return fallback;
     }
 
     /**
@@ -330,18 +502,112 @@ public class ModerationUtil implements ConfigReloadable {
 
     public void reload() {
         FileConfiguration config = ConfigUtil.loadDataFile(plugin, "moderation.yml");
+        ConfigurationSection moderationSection = config.getConfigurationSection("moderation");
+        Settings defaults = parseSettings(moderationSection);
 
-        this.isEnabled = config.getBoolean("moderation.enabled", false);
-        this.messagePrefix = config.getRichMessage("moderation.messages-prefix", Component.empty());
-        this.checks = parseChecks(config.getConfigurationSection("moderation.checks"));
-
-        this.censorEnabled = config.getBoolean("moderation.censor.enabled", false);
-        this.censorMatchLength = config.getBoolean("moderation.censor.match-censored-length", false);
-        this.censorCharLength = config.getInt("moderation.censor.censor-char-length", 4);
-        this.censorChar = config.getString("moderation.censor.censor-char", "*");
-
-        this.wordFilters = parseWordFilters(config.getConfigurationSection("moderation.word-filter"));
+        this.settings = defaults;
+        this.messagePrefix = defaults.messagePrefix();
         this.privateMessaging = parsePrivateMessaging(config.getConfigurationSection("moderation.private-messaging"));
+        this.channelSettings = parseChannelSettings(moderationSection);
+    }
+
+    private Settings parseSettings(@Nullable ConfigurationSection section) {
+        if (section == null) return Settings.disabled();
+
+        return new Settings(
+                section.getBoolean("enabled", false),
+                section.getBoolean("progressive.enabled", false),
+                section.getRichMessage("messages-prefix", Component.empty()),
+                parseChecks(section.getConfigurationSection("checks")),
+                parseWordFilters(section.getConfigurationSection("word-filter")),
+                section.getBoolean("censor.enabled", false),
+                section.getBoolean("censor.match-censored-length", false),
+                section.getInt("censor.censor-char-length", 4),
+                section.getString("censor.censor-char", "*")
+        );
+    }
+
+    private Map<String, Settings> parseChannelSettings(@Nullable ConfigurationSection moderationSection) {
+        if (moderationSection == null) return Map.of();
+
+        FileConfiguration channelsConfig;
+        try {
+            channelsConfig = ConfigUtil.loadDataFile(plugin, "channels.yml");
+        } catch (RuntimeException exception) {
+            return Map.of();
+        }
+
+        Map<String, Settings> overrides = new HashMap<>();
+        ConfigurationSection local = channelsConfig.getConfigurationSection("local");
+        if (local != null) {
+            applyChannelOverride("local", local, moderationSection, overrides);
+        }
+
+        ConfigurationSection customChannels = channelsConfig.getConfigurationSection("custom-channels");
+        if (customChannels != null) {
+            for (String key : customChannels.getKeys(false)) {
+                ConfigurationSection channelSection = customChannels.getConfigurationSection(key);
+                if (channelSection != null) {
+                    applyChannelOverride(key, channelSection, moderationSection, overrides);
+                }
+            }
+        }
+        return Map.copyOf(overrides);
+    }
+
+    private void applyChannelOverride(String key, ConfigurationSection channelSection,
+                                      ConfigurationSection moderationSection, Map<String, Settings> overrides) {
+        ConfigurationSection overrideSection = channelSection.getConfigurationSection("moderation");
+        if (overrideSection == null) return;
+
+        Settings resolved = parseSettings(mergeSections(moderationSection, overrideSection));
+        overrides.put(key, resolved);
+        overrides.put(channelSection.getString("name", key), resolved);
+        overrides.put(channelSection.getString("set-command", key), resolved);
+    }
+
+    private ConfigurationSection mergeSections(@Nullable ConfigurationSection base, ConfigurationSection override) {
+        YamlConfiguration merged = new YamlConfiguration();
+        if (base != null) {
+            copySection(base, merged);
+        }
+        overlaySection(override, merged);
+        return merged;
+    }
+
+    private void copySection(ConfigurationSection source, ConfigurationSection target) {
+        for (String key : source.getKeys(false)) {
+            if (source.isConfigurationSection(key)) {
+                ConfigurationSection sourceChild = source.getConfigurationSection(key);
+                if (sourceChild != null) {
+                    copySection(sourceChild, target.createSection(key));
+                }
+            } else {
+                target.set(key, source.get(key));
+            }
+        }
+    }
+
+    private void overlaySection(ConfigurationSection override, ConfigurationSection target) {
+        for (String key : override.getKeys(false)) {
+            if (override.isConfigurationSection(key)) {
+                ConfigurationSection overrideChild = override.getConfigurationSection(key);
+                if (overrideChild == null) continue;
+                if (target.contains(key) && !target.isConfigurationSection(key)) {
+                    target.set(key, null);
+                }
+                ConfigurationSection targetChild = target.isConfigurationSection(key)
+                        ? target.getConfigurationSection(key)
+                        : target.createSection(key);
+                if (targetChild == null) targetChild = target.createSection(key);
+                overlaySection(overrideChild, targetChild);
+            } else {
+                if (target.isConfigurationSection(key)) {
+                    target.set(key, null);
+                }
+                target.set(key, override.get(key));
+            }
+        }
     }
 
     private PrivateMessagingConfig parsePrivateMessaging(@Nullable ConfigurationSection section) {
@@ -442,42 +708,137 @@ public class ModerationUtil implements ConfigReloadable {
 
         ConfigurationSection antiCaps = checkSection.getConfigurationSection("anti-caps");
         CapsConfig caps = antiCaps == null
-                ? new CapsConfig(false, false, -1, null)
+                ? new CapsConfig(false, false, -1, null, List.of())
                 : new CapsConfig(
                 antiCaps.getBoolean("enabled", false),
                 antiCaps.getBoolean("block-message", false),
                 antiCaps.getInt("max-capital-letters", -1),
-                parseAction(antiCaps.getConfigurationSection("action"))
+                parseAction(antiCaps.getConfigurationSection("action")),
+                parseProgressive(antiCaps.getConfigurationSection("progressive"))
         );
 
         ConfigurationSection antiFlood = checkSection.getConfigurationSection("anti-flood");
         FloodConfig flood = antiFlood == null
-                ? new FloodConfig(false, -1, null)
+                ? new FloodConfig(false, -1, null, List.of())
                 : new FloodConfig(
                 antiFlood.getBoolean("enabled", false),
                 antiFlood.getInt("max-repeated-characters", -1),
-                parseAction(antiFlood.getConfigurationSection("action"))
+                parseAction(antiFlood.getConfigurationSection("action")),
+                parseProgressive(antiFlood.getConfigurationSection("progressive"))
         );
 
         ConfigurationSection limitedLength = checkSection.getConfigurationSection("limited-length");
         LengthConfig length = limitedLength == null
-                ? new LengthConfig(-1, null)
+                ? new LengthConfig(-1, null, List.of())
                 : new LengthConfig(
                 limitedLength.getInt("length", -1),
-                parseAction(limitedLength.getConfigurationSection("action"))
+                parseAction(limitedLength.getConfigurationSection("action")),
+                parseProgressive(limitedLength.getConfigurationSection("progressive"))
         );
 
         ConfigurationSection spam = checkSection.getConfigurationSection("spam");
         SpamConfig spamConfig = spam == null
-                ? new SpamConfig(-1, -1, 3, null)
+                ? new SpamConfig(-1, -1, 3, null, List.of())
                 : new SpamConfig(
                 spam.getInt("time-between-message", -1),
                 spam.getInt("how-many-same-characters-to-flag", -1),
                 spam.getInt("clear-message-cache-after", 3),
-                parseAction(spam.getConfigurationSection("action"))
+                parseAction(spam.getConfigurationSection("action")),
+                parseProgressive(spam.getConfigurationSection("progressive"))
         );
 
         return new Checks(caps, flood, length, spamConfig);
+    }
+
+    private List<ProgressiveEntry> parseProgressive(@Nullable ConfigurationSection section) {
+        if (section == null) return List.of();
+
+        List<ProgressiveEntry> entries = new ArrayList<>();
+        for (String key : section.getKeys(false)) {
+            ConfigurationSection entrySection = section.getConfigurationSection(key);
+            if (entrySection == null) continue;
+
+            Pattern pattern;
+            try {
+                pattern = Pattern.compile(key);
+            } catch (PatternSyntaxException exception) {
+                plugin.getLogger().warning("Invalid progressive moderation regex '" + key + "': " + exception.getDescription());
+                continue;
+            }
+
+            ActionPatch actionPatch = parseActionPatch(entrySection);
+            Map<String, Object> values = new HashMap<>();
+            for (String valueKey : entrySection.getKeys(false)) {
+                if (valueKey.equals("action")) continue;
+                values.put(valueKey, entrySection.get(valueKey));
+            }
+            entries.add(new ProgressiveEntry(pattern, actionPatch, Map.copyOf(values)));
+        }
+        return List.copyOf(entries);
+    }
+
+    private @Nullable ActionPatch parseActionPatch(ConfigurationSection entrySection) {
+        PunishType type = null;
+        String reason = null;
+        Integer duration = null;
+        Boolean block = null;
+        String message = null;
+        String tooQuickMessage = null;
+        String tooSimilarMessage = null;
+        boolean hasActionOverride = false;
+
+        ConfigurationSection actionSection = entrySection.getConfigurationSection("action");
+        if (actionSection != null) {
+            if (actionSection.contains("action")) {
+                type = PunishType.of(actionSection.getString("action"));
+                hasActionOverride = true;
+            }
+            if (actionSection.contains("reason")) {
+                reason = actionSection.getString("reason");
+                hasActionOverride = true;
+            }
+            if (actionSection.contains("duration")) {
+                duration = actionSection.getInt("duration");
+                hasActionOverride = true;
+            }
+            if (actionSection.contains("block-message")) {
+                block = actionSection.getBoolean("block-message");
+                hasActionOverride = true;
+            }
+            if (actionSection.contains("message")) {
+                message = actionSection.getString("message");
+                hasActionOverride = true;
+            }
+            if (actionSection.contains("too-quick-message")) {
+                tooQuickMessage = actionSection.getString("too-quick-message");
+                hasActionOverride = true;
+            }
+            if (actionSection.contains("too-similiar-message")) {
+                tooSimilarMessage = actionSection.getString("too-similiar-message");
+                hasActionOverride = true;
+            }
+        } else if (entrySection.contains("action")) {
+            type = PunishType.of(entrySection.getString("action"));
+            hasActionOverride = true;
+            if (entrySection.contains("reason")) {
+                reason = entrySection.getString("reason");
+            }
+            if (entrySection.contains("duration")) {
+                duration = entrySection.getInt("duration");
+            }
+            if (entrySection.contains("message")) {
+                message = entrySection.getString("message");
+            }
+            if (entrySection.contains("too-quick-message")) {
+                tooQuickMessage = entrySection.getString("too-quick-message");
+            }
+            if (entrySection.contains("too-similiar-message")) {
+                tooSimilarMessage = entrySection.getString("too-similiar-message");
+            }
+        }
+
+        if (!hasActionOverride) return null;
+        return new ActionPatch(type, reason, duration, block, message, tooQuickMessage, tooSimilarMessage);
     }
 
     private @Nullable ActionConfig parseAction(@Nullable ConfigurationSection section) {
@@ -500,11 +861,13 @@ public class ModerationUtil implements ConfigReloadable {
         for (String key : wordFilterSection.getKeys(false)) {
             ConfigurationSection filterSection = wordFilterSection.getConfigurationSection(key);
             if (filterSection == null) continue;
+            if (!filterSection.getBoolean("enabled", true)) continue;
 
             ActionConfig action = parseAction(filterSection.getConfigurationSection("action"));
             List<Pattern> exclusions = compileAll(filterSection.getStringList("exclusions"));
+            List<ProgressiveEntry> progressive = parseProgressive(filterSection.getConfigurationSection("progressive"));
             for (Pattern pattern : compileAll(filterSection.getStringList("patterns"))) {
-                filters.add(new WordFilter(key, pattern, exclusions, action));
+                filters.add(new WordFilter(key, pattern, exclusions, action, progressive));
             }
         }
         return List.copyOf(filters);
@@ -535,30 +898,48 @@ public class ModerationUtil implements ConfigReloadable {
     ) {
     }
 
-    private record CapsConfig(boolean enabled, boolean block, int max, @Nullable ActionConfig action) {
+    private record ActionPatch(
+            @Nullable PunishType type,
+            @Nullable String reason,
+            @Nullable Integer duration,
+            @Nullable Boolean block,
+            @Nullable String message,
+            @Nullable String tooQuickMessage,
+            @Nullable String tooSimilarMessage
+    ) {
     }
 
-    private record FloodConfig(boolean enabled, int max, @Nullable ActionConfig action) {
+    private record ProgressiveEntry(Pattern pattern, @Nullable ActionPatch action, Map<String, Object> values) {
     }
 
-    private record LengthConfig(int length, @Nullable ActionConfig action) {
+    private record CapsConfig(boolean enabled, boolean block, int max, @Nullable ActionConfig action,
+                              List<ProgressiveEntry> progressive) {
     }
 
-    private record SpamConfig(int timeBetween, int sameThreshold, int clearAfter, @Nullable ActionConfig action) {
+    private record FloodConfig(boolean enabled, int max, @Nullable ActionConfig action,
+                               List<ProgressiveEntry> progressive) {
+    }
+
+    private record LengthConfig(int length, @Nullable ActionConfig action, List<ProgressiveEntry> progressive) {
+    }
+
+    private record SpamConfig(int timeBetween, int sameThreshold, int clearAfter, @Nullable ActionConfig action,
+                              List<ProgressiveEntry> progressive) {
     }
 
     private record Checks(CapsConfig caps, FloodConfig flood, LengthConfig length, SpamConfig spam) {
         static Checks disabled() {
             return new Checks(
-                    new CapsConfig(false, false, -1, null),
-                    new FloodConfig(false, -1, null),
-                    new LengthConfig(-1, null),
-                    new SpamConfig(-1, -1, 3, null)
+                    new CapsConfig(false, false, -1, null, List.of()),
+                    new FloodConfig(false, -1, null, List.of()),
+                    new LengthConfig(-1, null, List.of()),
+                    new SpamConfig(-1, -1, 3, null, List.of())
             );
         }
     }
 
-    private record WordFilter(String key, Pattern pattern, List<Pattern> exclusions, @Nullable ActionConfig action) {
+    private record WordFilter(String key, Pattern pattern, List<Pattern> exclusions, @Nullable ActionConfig action,
+                              List<ProgressiveEntry> progressive) {
     }
 
     private record PrivateMessagingConfig(boolean enabled, boolean antiCaps, boolean antiFlood,
@@ -566,6 +947,14 @@ public class ModerationUtil implements ConfigReloadable {
                                           java.util.Set<String> wordFilters) {
         static PrivateMessagingConfig disabled() {
             return new PrivateMessagingConfig(false, false, false, false, false, java.util.Set.of());
+        }
+    }
+
+    private record Settings(boolean enabled, boolean progressiveEnabled, Component messagePrefix, Checks checks,
+                            List<WordFilter> wordFilters, boolean censorEnabled, boolean censorMatchLength,
+                            int censorCharLength, String censorChar) {
+        static Settings disabled() {
+            return new Settings(false, false, Component.empty(), Checks.disabled(), List.of(), false, false, 4, "*");
         }
     }
 }

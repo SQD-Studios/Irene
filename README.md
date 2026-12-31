@@ -14,6 +14,7 @@ and [ZelChat](https://builtbybit.com/resources/zelchat-fastest-lightest-chat-plu
     - Anti-caps (lowercase or block messages with excessive capital letters)
     - Anti-flood protection against repeated characters
     - Configurable message length limits
+    - Progressive moderation
     - Chat clearing and social spy for administrators
 - **Player Enhancements**:
     - **Pings & Mentions**

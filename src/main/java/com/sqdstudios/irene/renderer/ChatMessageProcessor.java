@@ -1,5 +1,6 @@
 package com.sqdstudios.irene.renderer;
 
+import com.sqdstudios.irene.api.channel.ChatChannel;
 import com.sqdstudios.irene.model.ChatSettings;
 import com.sqdstudios.irene.util.ChatUtil;
 import com.sqdstudios.irene.util.ModerationUtil;
@@ -30,6 +31,11 @@ final class ChatMessageProcessor {
 
     static Component process(Component message, @Nullable Player source, ChatSettings settings,
                              ChatUtil chatUtil, ModerationUtil moderationUtil) {
+        return process(message, source, settings, chatUtil, moderationUtil, null);
+    }
+
+    static Component process(Component message, @Nullable Player source, ChatSettings settings,
+                             ChatUtil chatUtil, ModerationUtil moderationUtil, @Nullable ChatChannel channel) {
         final String miniMessageMode = miniMessageMode(settings, source);
         String moderationStringMessage;
         if (miniMessageMode != null) {
@@ -50,12 +56,12 @@ final class ChatMessageProcessor {
         } else {
             moderationStringMessage = PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(message);
         }
-        Component moderated = moderationUtil.antiCapsLowercase(message, moderationStringMessage);
+        Component moderated = moderationUtil.antiCapsLowercase(message, moderationStringMessage, source, channel);
         if (moderated != message) {
             message = moderated;
             moderationStringMessage = PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(message);
         }
-        moderated = moderationUtil.censorWordFilter(message, moderationStringMessage);
+        moderated = moderationUtil.censorWordFilter(message, moderationStringMessage, channel);
         if (moderated != message) {
             message = moderated;
             moderationStringMessage = PLAIN_TEXT_COMPONENT_SERIALIZER.serialize(message);
