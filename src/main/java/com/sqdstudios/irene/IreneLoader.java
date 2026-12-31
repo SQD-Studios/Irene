@@ -17,7 +17,7 @@ public class IreneLoader implements PluginLoader {
 
         mavenRepository.addDependency(new Dependency(new DefaultArtifact("io.lettuce:lettuce-core:7.9.0.RELEASE"), null));
         mavenRepository.addDependency(new Dependency(new DefaultArtifact("io.nats:jnats:2.27.0"), null));
-        mavenRepository.addDependency(new Dependency(new DefaultArtifact("com.rabbitmq:amqp-client:5.38.0"), null));
+        mavenRepository.addDependency(new Dependency(new DefaultArtifact("com.rabbitmq:amqp-client:5.39.0"), null));
 
         classpathBuilder.addLibrary(mavenRepository);
     }
