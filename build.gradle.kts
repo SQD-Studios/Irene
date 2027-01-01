@@ -16,9 +16,7 @@ repositories {
 }
 
 dependencies {
-    implementation(project(":api")) {
-        exclude("net.chamosmp.sqdlib")
-    }
+    implementation(project(":api"))
     implementation(libs.sqdlib.paper)
     implementation(libs.faststats.bukkit)
 

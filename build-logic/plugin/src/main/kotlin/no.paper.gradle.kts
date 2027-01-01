@@ -3,7 +3,7 @@ plugins {
 }
 
 group = "com.sqdstudios.irene"
-version = "OB5-1.0.0"
+version = "OB7-1.0.0"
 description = "Irene, is a chat plugin, which extends to chat moderation, and linking chats between servers"
 
 java {
